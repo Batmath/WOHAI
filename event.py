@@ -12,9 +12,14 @@ For now, the characteristics impacted represented by strings ("STR", "LUCK", "RE
 
 class Event():
 
-    def __init__(self, choices, id):
+    def __init__(self, choices, id, nc, isCharacterSpecific = False, specific_character = None, isMysterySpecific = False, specific_mystery = None):
         self.id = id
         self.choices = choices
+        self.number_choices = nc
+        self.isCharacterSpecific = isCharacterSpecific
+        self.specific_character = specific_character # Some events are attached to specific character in the game, for now, I decided to represent this by two variables.
+        self.isMysterySpecific = isMysterySpecific
+        self.specific_mystery = specific_mystery # Similarly, some events are attached to specific mysteries. So I decided to represent it similarily to events attached to characters.
     
     def getChoices(self):
         """
@@ -31,11 +36,58 @@ class Event():
         Output: the consequence of the choice i (if i isn't higher than the list's length)
         """
 
-        if i > len(self.choices):
+        if i > len(self.choices) or i < 0:
             raise IndexError("Le choix effectué n'existe pas")
         return self.choices[i]
 
+    def getNumberChoices(self):
+        """
+        Acessor that return the number of choices available for a specific event.
+                        
+        Input : -
+        Output : self.number_choices
+        """
+        return self.number_choices
+
+    def isCharacterSpecific(self):
+        """
+        Accessor that indicates if the event is attached to a specific character.
+                
+        Input : -
+        Output : self.is_personal
+        """
+        return self.is_personal
+    
+    def getSpecificCharacter(self):
+        """
+        Accessor return the ID of the character an event is attached to (if it's attached to a player)
+        
+        Input : -
+        Output : self.specific_character
+        """
+        if (self.isPersonal()):
+            return self.specific_character
+    
+    def isMysterySpecific(self):
+        """
+        Accessor that indicates if an event is attached to a specific mystery
+
+        Input : -
+        Output : self.isMysterySpecific
+        """
+        return self.isMysterySpecific
+
+    def getSpecificMystery(self):
+        """
+        Accessor that return the id of the mystery the event is attached to
+
+        Input : -
+        Output : self.specific_mystery
+        """
+        if(self.isMysterySpecific()):
+            return self.specific_mystery
+
 if __name__ == "__main__":
-    testEvent = Event([(1, "REA"), (-2, "END"), ([(2 ,"END") , (-3 , "REA")], "LUCK")], 0)
+    testEvent = Event([(1, "REA"), (-2, "END"), ([(2 ,"END") , (-3 , "REA")], "LUCK")], 0, 3)
     print(testEvent.getChoices())
     print(testEvent.getChoice(2))
