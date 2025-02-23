@@ -49,7 +49,23 @@ class Location():
                 res.append(event)
         self.accessibleEvents = res
 
-        
+
+
+class SpecialLocation(Location):
+    def __init__(self, choices):
+        super().__init__()
+        self.choices = choices
+    
+    def getChoices(self):
+        return self.choices
+    
+    def getChoice(self, i):
+        if i > len(self.choices):
+            raise IndexError("Le choix sélectionné n'existe pas")
+        else:
+            return self.choices[i]
+    
+
 
 class ShopLocation(Location):
 
@@ -73,6 +89,7 @@ class ShopLocation(Location):
     
     def getPurchasableItems(self):
         return self.purchasableItems
+    
     
 
 
