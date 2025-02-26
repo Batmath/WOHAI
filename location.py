@@ -49,24 +49,32 @@ class Location():
                 res.append(event)
         self.accessibleEvents = res
 
-
-
 class SpecialLocation(Location):
     def __init__(self, choices):
         super().__init__()
         self.choices = choices
     
     def getChoices(self):
+        """
+        Method that return the list of consequences for each choice available to a user
+
+        Input : -
+        Output : self.choices
+        """
         return self.choices
     
     def getChoice(self, i):
+        """
+        Method that return the consequences of the choice at index i
+
+        Input : -
+        Output : self.choices[i]
+        """
         if i > len(self.choices):
             raise IndexError("Le choix sélectionné n'existe pas")
         else:
             return self.choices[i]
     
-
-
 class ShopLocation(Location):
 
     def __init___(self, availableItems, seed, discountItems):
@@ -77,6 +85,12 @@ class ShopLocation(Location):
         self.discountItems = discountItems
         
     def pickItems(self, n, yakuzaCard = False, discount = False):
+        """
+        Method that returns a list of items taking into account the presence of discount items or not, as well as the possession of a Yakuza Card (Perk that can be obtained for a player)
+
+        Input : -
+        Output : A random list of items 
+        """
         random.seed(self.seed)
         discount_item = []
         if discount:
@@ -88,6 +102,12 @@ class ShopLocation(Location):
             return(random.choices(self.availableItems, k = n+1))
     
     def getPurchasableItems(self):
+        """
+        Method that returns the list of purchasable item
+
+        Input : -
+        Output : The list of purchasable items
+        """
         return self.purchasableItems
     
     
