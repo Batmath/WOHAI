@@ -3,16 +3,17 @@ Prototype for the Event class :
 
 Each instance has 2 member variables :
 event_id (Relevant only to check with the different wikis if the event has been registered correctly)
-choices (This will be a list of tuples where there can be two possibilities : 
-Either the choice has direct consequences, then the tuple will be as such : (AMOUNT, CHARACTERISTIC IMPACTED), 
-if there is a check (of any sort), then the AMOUNT will become a nested list containing the consequences as tuples of format (AMOUNT, CHARACTERISTIC IMPACTED))
+choices (This will be a list of lists where there can be : 
+Either the choice has direct consequences, then the list will be as such : [(AMOUNT, CHARACTERISTIC IMPACTED)], 
+If there are multiple characteristic impacted at one time, then there will be several tuples in the list : [(AMOUNT, CHARACTERISTIC IMPACTED), (AMOUNT_2, CHARACTERISTIC_IMPACTED_2)...] 
+if there is a check (of any sort), then the AMOUNT will become a nested list containing the consequences as tuples of format [([ [SUCCESS_TUPLE(S)] , [FAIL_TUPLE(S)] ], CHARACTERISTIC USED FOR THE CHECK)]
 
 For now, the characteristics impacted represented by strings ("STR", "LUCK", "REA") but it may be modified if it needs to be.
 """
 
 class Event():
 
-    def __init__(self, choices, id, nc, isCharacterSpecific = False, specific_character = None, isMysterySpecific = False, specific_mystery = None):
+    def __init__(self, choices, id, nc, isCharacterSpecific = False, specific_character = None, isMysterySpecific = False, specific_mystery = None, isGodSpecific = False, specific_god = None):
         self.id = id
         self.choices = choices
         self.number_choices = nc
@@ -20,6 +21,8 @@ class Event():
         self.specific_character = specific_character # Some events are attached to specific character in the game, for now, I decided to represent this by two variables.
         self.isMysterySpecific = isMysterySpecific
         self.specific_mystery = specific_mystery # Similarly, some events are attached to specific mysteries. So I decided to represent it similarily to events attached to characters.
+        self.isGodSpecific = isGodSpecific
+        self.specifc_god = specific_god # Some events are also attached to certain gods. So it will be represented like mysteries and characters.
     
     def getChoices(self):
         """
@@ -86,6 +89,25 @@ class Event():
         """
         if(self.isMysterySpecific()):
             return self.specific_mystery
+        
+    def isGodSpecific(self):
+        """
+        Accessor that indicates if an event is attached to a specific god
+
+        Input : -
+        Output : self.isGodSpecific
+        """
+        return self.isGodSpecific
+
+    def getSpecificGod(self):
+        """
+        Accessor that return the id of the god the event is attached to
+
+        Input : -
+        Output : self.specific_god
+        """
+        if(self.isGodSpecific()):
+            return self.specific_god
 
 if __name__ == "__main__":
     testEvent = Event([(1, "REA"), (-2, "END"), ([(2 ,"END") , (-3 , "REA")], "LUCK")], 0, 3)
