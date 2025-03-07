@@ -58,14 +58,25 @@ class God():
         return self.id
 
 class Item():
-    desc : str
     type : int
-    traits : list
-    effects : int
+    effects : function 
+    name : str
+
+    def __init__(self, id, name, effects, type = None, traits=[], cost = -1, tradeVal = 0):
+        self.id = id
+        self.name = name
+        self.traits = traits
+        self.effects = effects
+        self.cost = cost
+        self
+
+class Weapon(Item):
     throw_damage : int
-    damage_type : int
-    
+    damage_type : str
+    handed : int
+    hit_chance : int
+    speed : int
+    damage : int 
 
-    def __init__(self, desc, type, traits, effects, throw_damage, damage_type):
-        return
-
+    def __init__(self):
+        super().__init__()
