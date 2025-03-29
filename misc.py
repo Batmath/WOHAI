@@ -5,7 +5,7 @@ class ConditionsUnmet(Exception):
 class Status():
     effectCondition : bool
 
-    def __init__(self, name, id, effect,effectCondition):
+    def __init__(self, name, effect,effectCondition, position = None):
         self.name = name
         self.id = id
         self.effect = effect
@@ -28,9 +28,19 @@ class Status():
     def getId(self):
         return self.id
 
+    def getPosition(self):
+        if self.position:
+            return self.position
+        else:
+            return -1
+    
+    def setPosition(self, n):
+        self.position = n
+
+
 class Injury(Status):
     
-    def __init__(self, severityFactor, ):
+    def __init__(self, severityFactor):
         super().__init__()
         self.severity_factor = severityFactor
 
@@ -45,6 +55,10 @@ class Spell(Status):
     def __init__(self, battleSpell = False):
         super().__init__()
         self.isBattleSpell = battleSpell
+
+class Allies(Status):
+    def __init__(self):
+        super().__init__()
 
 class God():
     def __init__(self, name, id):
@@ -61,22 +75,81 @@ class Item():
     type : int
     effects : function 
     name : str
+    equipped = False
 
-    def __init__(self, id, name, effects, type = None, traits=[], cost = -1, tradeVal = 0):
-        self.id = id
+    def __init__(self, name, effects, type = None, traits=[], cost = None, sellPrice = None):
         self.name = name
         self.traits = traits
         self.effects = effects
         self.cost = cost
-        self
+        self.sellPrice = sellPrice
+        self.type = type
+    
+    def getName(self):
+        return self.name
+    
+    def getType(self):
+        return self.type
+    
+    def getTraits(self):
+        return self.traits
+    
+    def getCost(self):
+        return self.cost
+
+    def sellPrice(self):
+        return self.sellPrice
+    
+    def applyEffect(self, player):
+        self.effects(player)
+    
 
 class Weapon(Item):
-    throw_damage : int
-    damage_type : str
+    throwDamage : int
+    damageType : str
     handed : int
-    hit_chance : int
+    hitChance : int
     speed : int
     damage : int 
+    stat : str
+    fastEquip : bool
 
-    def __init__(self):
+    def __init__(self, damageType, handed, hitChance, speed, damage, preferredStat, throwable = False ,throwDamage = None, fastEquip = False):
         super().__init__()
+        self.throwDamage = throwDamage
+        self.damageType = damageType
+        self.handed = handed
+        self.hitChance = hitChance
+        self.speed = speed
+        self.damage = damage
+        self.stat = preferredStat
+        self.fastEquip = fastEquip
+
+    def getDamageType(self):
+        return self.damageType
+    
+    def getHanded(self):
+        return self.handed
+    
+    def getHitChance(self):
+        return self.hitChance
+    
+    def getSpeed(self):
+        return self.speed
+    
+    def getDamage(self):
+        return self.damage
+    
+    def getStat(self):
+        return self.preferredStat
+    
+    def isThrowable(self):
+        return self.throwable
+    
+    def getThrowDamage(self):
+        if self.isThrowable():
+            return self.throwDamage
+    
+    def IsFastEquipped(self):
+        return self.fastEquip
+
