@@ -75,15 +75,19 @@ class Item():
     type : int
     effects : function 
     name : str
-    equipped = False
+    equipped : bool
+    slot : str
 
-    def __init__(self, name, effects, type = None, traits=[], cost = None, sellPrice = None):
+    def __init__(self, name, effects, slot, equipped = False, type = None, traits=[], cost = None, sellPrice = None, position = None):
         self.name = name
         self.traits = traits
         self.effects = effects
         self.cost = cost
         self.sellPrice = sellPrice
         self.type = type
+        self.slot = slot
+        self.equipped = equipped
+        self.position = position
     
     def getName(self):
         return self.name
@@ -103,7 +107,27 @@ class Item():
     def applyEffect(self, player):
         self.effects(player)
     
+    def getSlot(self):
+        return self.slot
 
+    def isEquippable(self):
+        return self.slot == None
+    
+    def isEquipped(self):
+        return self.equipped
+    
+    def setEquipStatus(self, val):
+        self.equipped = val
+    
+    def getPosition(self):
+        if self.position:
+            return self.position
+        else:
+            return -1
+    
+    def setPosition(self, n):
+        self.position = n
+    
 class Weapon(Item):
     throwDamage : int
     damageType : str
@@ -124,6 +148,7 @@ class Weapon(Item):
         self.damage = damage
         self.stat = preferredStat
         self.fastEquip = fastEquip
+        self.slot = "A"
 
     def getDamageType(self):
         return self.damageType
@@ -152,4 +177,5 @@ class Weapon(Item):
     
     def IsFastEquipped(self):
         return self.fastEquip
+    
 
