@@ -185,14 +185,21 @@ class Character():
         inv_index = item.getPosition()
 
         if inv_index == None :
-            raise ItemError
+            raise ItemError("L'item ne semble pas exister dans l'endroit où il est cherché. (Inventaire du joueur)")
         
         self.inventory.pop(inv_index)
         self.storage.append(item)
         item.setPosition(len(self.storage) - 1)
-
+        return
+    
     def transferToInventory(self, item):
-
+        inv_index = item.getPosition()
+        if inv_index == None :
+            raise ItemError("L'item ne semble pas exister dans l'endroit où il est cherché.")
+        
+        self.storage.pop(inv_index)
+        self.inventory.append(item)
+        item.setPosition(len(self.inventory) - 1)
 
 if __name__ == "__main__" :
     test = Character()

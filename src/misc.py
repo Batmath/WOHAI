@@ -125,6 +125,9 @@ class Item():
         else:
             return -1
     
+    def setPosition(self, i):
+        self.position = i
+        
     def setPosition(self, n):
         self.position = n
     
