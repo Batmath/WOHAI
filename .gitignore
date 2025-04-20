@@ -1,3 +1,5 @@
 tracker.md
 virtual_environment/*
 virtual_environment
+.pytest_cache/*
+__pycache__/*
