@@ -13,10 +13,11 @@ For now, the characteristics impacted represented by strings ("STR", "LUCK", "RE
 
 class Event():
 
-    def __init__(self, choices, id, nc, isCharacterSpecific = False, specific_character = None, isMysterySpecific = False, specific_mystery = None, isGodSpecific = False, specific_god = None):
+    def __init__(self, choices, id, number_choices, name, isCharacterSpecific = False, specific_character = None, isMysterySpecific = False, specific_mystery = None, isGodSpecific = False, specific_god = None):
         self.id = id
+        self.name = name
         self.choices = choices
-        self.number_choices = nc
+        self.number_choices = number_choices
         self.isCharacterSpecific = isCharacterSpecific
         self.specific_character = specific_character # Some events are attached to specific character in the game, for now, I decided to represent this by two variables.
         self.isMysterySpecific = isMysterySpecific
@@ -40,7 +41,7 @@ class Event():
         """
 
         if i > len(self.choices) or i < 0:
-            raise IndexError("Le choix effectué n'existe pas")
+            raise IndexError("getChoice Error : tried to select an unrecognized choice on {}".format(self.name))
         return self.choices[i]
 
     def getNumberChoices(self):
@@ -56,8 +57,10 @@ class Event():
         """
         Accessor that indicates if the event is attached to a specific character.
                 
-        Input : -
-        Output : self.is_personal
+        Input : 
+            None
+        Output : 
+            is_personal : boolean indicating if the Event object is specific to a certain Character object
         """
         return self.is_personal
     
@@ -65,8 +68,10 @@ class Event():
         """
         Accessor return the ID of the character an event is attached to (if it's attached to a player)
         
-        Input : -
-        Output : self.specific_character
+        Input :
+            None
+        Output : 
+            specific_character : integer corresponding to the chaaracter's Id.
         """
         if (self.isPersonal()):
             return self.specific_character
@@ -75,17 +80,21 @@ class Event():
         """
         Accessor that indicates if an event is attached to a specific mystery
 
-        Input : -
-        Output : self.isMysterySpecific
+        Input :
+            None
+        Output : 
+            isMysterySpecific : boolean indicating if the Event object is specific to a certain Mystery object
         """
         return self.isMysterySpecific
 
     def getSpecificMystery(self):
         """
-        Accessor that return the id of the mystery the event is attached to
+        Accessor that return the id of the mystery object to which the event object is attached to
 
-        Input : -
-        Output : self.specific_mystery
+        Input :
+            None
+        Output : 
+            specific_mystery : Id of the Mystery to which the event is attached to.
         """
         if(self.isMysterySpecific()):
             return self.specific_mystery
@@ -108,8 +117,19 @@ class Event():
         """
         if(self.isGodSpecific()):
             return self.specific_god
+    
+    """
+        The choices are encoded by trees : 
+            The choices format are as followed :
+                ["Initial dialogue", Requirement (if applicable, else None), (Nature of skill check (if applicable, else None), Treshold), [[(Amount of X gained, X gained)] , [(Amount of Y gained, Y gained)] ] ]
+                [[(Amount of X gained, X gained)] , [(Amount of Y gained, Y gained)] ] can only contain a maximum of 2 values. There are two values iif 
+    
+    """     
+    
+    def readChoices(self):
+        pile = []   
 
 if __name__ == "__main__":
-    testEvent = Event([(1, "REA"), (-2, "END"), ([(2 ,"END") , (-3 , "REA")], "LUCK")], 0, 3)
+    testEvent = Event([["", (1, "REA", "")], ["", (-2, "END")], ["" ("LUCK" , [(2 ,"END") , (-3 , "REA")] )]], 0, 3, "???")
     print(testEvent.getChoices())
     print(testEvent.getChoice(2))
