@@ -1,19 +1,64 @@
 """
+Prototypes for Impact class :
+Each Impact instance has two member variables :
+    amount (Integer corresponding to the amount of change on a stat)
+    stat (String corresponding to the stat impacted)
+"""
+class Impact:
+    def __init__(self, amount, stat):
+        self.amount = amount
+        self.stat = stat
+
+"""
+Prototype for Consequence class :
+Each Consequence instance has two member variables :
+    text (String corresponding to the text displayed when the consequence is applied)
+    impacts (list of Impact objects corresponding to the impacts of the consequence)
+"""
+class Consequence:
+    def __init__(self, text, impacts):
+        self.text = text
+        self.impacts = impacts # list of Impact objects
+
+"""
+Prototype for Choice class :
+Each Choice instance has four member variables :
+    text (String corresponding to the text displayed for the choice)
+    skill_check (String corresponding to the skill checked, None if no skill check)
+    treshold (Integer corresponding to the treshold of the skill check, None if no skill
+    consequences (list of Consequence objects corresponding to the consequences of the choice)
+"""
+class Choice:
+    def __init__(self, text, skill_check = None, treshold = None, consequences = None):
+        self.text = text
+        self.skill_check = skill_check
+        self.treshold = treshold
+        self.consequences = consequences # list of Consequence objects
+    
+    def hasRequirement(self):
+        return self.skill_check is not None and self.treshold is not None
+
+"""
 Prototype for the Event class :
 
-Each instance has 2 member variables :
+Each instance has 10 member variables :
 event_id (Relevant only to check with the different wikis if the event has been registered correctly)
 choices (This will be a list of lists where there can be : 
-Either the choice has direct consequences, then the list will be as such : [(AMOUNT, CHARACTERISTIC IMPACTED)], 
-If there are multiple characteristic impacted at one time, then there will be several tuples in the list : [(AMOUNT, CHARACTERISTIC IMPACTED), (AMOUNT_2, CHARACTERISTIC_IMPACTED_2)...] 
-if there is a check (of any sort), then the AMOUNT will become a nested list containing the consequences as tuples of format [([ [SUCCESS_TUPLE(S)] , [FAIL_TUPLE(S)] ], CHARACTERISTIC USED FOR THE CHECK)]
-
-For now, the characteristics impacted represented by strings ("STR", "LUCK", "REA") but it may be modified if it needs to be.
+    intial_dialogue (string corresponding to the initial dialogue of the event)
+    choices (list of Choice objects representing the choices available for the event)
+    number_choices (Integer corresponding to the number of choices available for the event)
+    name (String corresponding to the name of the event)
+    isCharacterSpecific (Boolean indicating if the event is specific to a character)
+    specific_character (Integer corresponding to the character's ID if the event is character-specific)
+    isMysterySpecific (Boolean indicating if the event is specific to a mystery)
+    specific_mystery (Integer corresponding to the mystery's ID if the event is mystery-specific)
+    isGodSpecific (Boolean indicating if the event is specific to a god)
+    specific_god (Integer corresponding to the god's ID if the event is god-specific)
 """
 
 class Event():
 
-    def __init__(self, choices, id, number_choices, name, isCharacterSpecific = False, specific_character = None, isMysterySpecific = False, specific_mystery = None, isGodSpecific = False, specific_god = None):
+    def __init__(self, id, initial_dialogue, choices, number_choices, name, isCharacterSpecific = False, specific_character = None, isMysterySpecific = False, specific_mystery = None, isGodSpecific = False, specific_god = None):
         self.id = id
         self.name = name
         self.choices = choices
@@ -119,17 +164,50 @@ class Event():
             return self.specific_god
     
     """
+        The events are stored as such : ["Initial dialogue", [choices]]
         The choices are encoded by trees : 
             The choices format are as followed :
-                ["Initial dialogue", Requirement (if applicable, else None), (Nature of skill check (if applicable, else None), Treshold), [[(Amount of X gained, X gained)] , [(Amount of Y gained, Y gained)] ] ]
+                ["Initial dialogue", Requirement (if applicable, else None), (Nature of skill check (if applicable, else None), Treshold), [[(Amount of X gained, X)] , [(Amount of Y gained, Y)] ] ]
                 [[(Amount of X gained, X gained)] , [(Amount of Y gained, Y gained)] ] can only contain a maximum of 2 values. There are two values iif 
-    
-    """     
-    
+                For example, a choice that would be represented as such :
+                    ["You ]
+                event = Event(["An old god has risen from its slumber. It stares at you..", None, []])
+            
+        ["Initial dialogue", [ ["Option A text", Value for skillcheck, skill checked, [["Text if passed", [Values if passed]], ["Text if failed", Values if failed]]] , [] , ... ] ]
+        ["Initial dialogue", [ ["Follow-up dialogue", None, None, ["Text" , [Values gained]] ]
+
+        Example : 
+        event = Event(["An old god has risen from its slumber. It stares at you..", ["Stares back", STR, 12, [["The god is pleased with your strength", [(2, REA), (2, STA)]], ["The god is angered by your weakness", [(-4, REA)]]],  ]])
+    """
+
     def readChoices(self):
-        pile = []   
+        """
+        Function that prints the choices available for an event in a readable format.
+        Input :
+            None
+        Output:
+            None (prints to console)
+        """
+        for i,choice in enumerate(self.choices):
+            print("Choice {} : {}".format(i+1, choice.text))
+            if choice.hasRequirement():
+                print("  Requirement : {}".format(choice.hasRequirement()))
+                print("  Skill Check : {} with treshold {}".format(choice.skill_check, choice.treshold))
+            for consequence in choice.consequences:
+                print("    Consequence : {}".format(consequence.text))
+                for impact in consequence.impacts:
+                    print("      Impact : {} {}".format(impact.amount, impact.stat))
+        
 
 if __name__ == "__main__":
-    testEvent = Event([["", (1, "REA", "")], ["", (-2, "END")], ["" ("LUCK" , [(2 ,"END") , (-3 , "REA")] )]], 0, 3, "???")
-    print(testEvent.getChoices())
-    print(testEvent.getChoice(2))
+
+    choice_stares_back = Choice("Stares back", "STR", 12, [
+        Consequence("The god is pleased with your strength", [Impact(2, "REA"), Impact(2, "STA")]),
+        Consequence("The god is angered by your weakness", [Impact(-4, "REA")])
+    ])
+
+    choice_runs_away = Choice("Runs away", None, None, [
+        Consequence("The god respects your caution", [Impact(1, "LUCK")])
+    ])
+    event = Event(1, "An old god has risen from its slumber. It stares at you..", [choice_stares_back, choice_runs_away], 2, "Encounter with the Old God")
+    event.readChoices()
