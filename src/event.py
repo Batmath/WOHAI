@@ -8,6 +8,28 @@ class Impact:
     def __init__(self, amount, stat):
         self.amount = amount
         self.stat = stat
+    
+    def getAmount(self):
+        """
+        Accessor that return the amount of change on the stat.
+        Input :
+            None
+        Output :
+            self.amount (Integer)
+        """
+        return self.amount
+
+    def getStat(self):
+        """
+        Accessor that return the stat impacted.
+        Input :
+            None
+        Output :
+            self.stat (String)
+        """
+        return self.stat
+    
+
 
 """
 Prototype for Consequence class :
@@ -19,6 +41,36 @@ class Consequence:
     def __init__(self, text, impacts):
         self.text = text
         self.impacts = impacts # list of Impact objects
+    
+    def getImpacts(self):
+        """
+        Accessor that return the list of impacts of the consequence.
+        Input :
+            None
+        Output :
+            self.impacts (list of Impact objects)
+        """
+        return self.impacts
+    
+    def getText(self):
+        """
+        Accessor that return the text of the consequence.
+        Input :
+            None
+        Output :
+            self.text (String)
+        """
+        return self.text
+    
+    def __str__(self):
+        """
+        String representation of the Consequence object.
+        Input :
+            None
+        Output :
+            String representation of the Consequence object.
+        """
+        return "{}\n Impacts:\n{}".format(self.text, "\n".join(["\t{} {}".format(impact.amount, impact.stat) for impact in self.impacts]))
 
 """
 Prototype for Choice class :
@@ -36,7 +88,76 @@ class Choice:
         self.consequences = consequences # list of Consequence objects
     
     def hasRequirement(self):
+        """
+        Function that indicates if the choice has a skill check requirement.
+        
+        Input :
+            None 
+        Output :
+            Boolean indicating if the choice has a skill check requirement.
+        """
         return self.skill_check is not None and self.treshold is not None
+    
+    def getConsequences(self):
+        """
+        Accessor that return the list of consequences of the choice.
+        Input : 
+            -None
+        Output :
+            self.consequences (list of Consequence objects)
+        """
+        return self.consequences
+    
+    def getText(self):
+        """
+        Accessor that return the text of the choice.
+        Input :
+            -None
+        Output :
+            self.text (String)
+        """
+        return self.text
+    
+    def getSkillCheck(self):
+        """
+        Accessor that return the skill checked for the choice.
+        Input :
+            -None
+        Output :
+            self.skill_check (String)
+        """
+        return self.skill_check
+    
+    def getTreshold(self):
+        """
+        Accessor that return the treshold of the skill check for the choice.
+        Input :
+            -None
+        Output :
+            self.treshold (Integer)
+        """
+        return self.treshold
+    
+    def __str__(self):
+        """
+        String representation of the Choice object.
+        Input :
+            -None
+        Output :
+            String representation of the Choice object.
+        """
+        if self.hasRequirement():
+            res = "Requirement : {}\nOption : {}\n(Skill Check: {} >= {})\n Consequences:".format(self.hasRequirement(), self.text, self.skill_check, self.treshold)
+            for i, consequence in enumerate(self.consequences):
+                res += "\n{} : {}".format("SUCCESS" if i == 0 else "FAILURE", str(consequence))
+            return res
+        else:
+            res = self.text
+            for i, consequence in enumerate(self.consequences):
+                res += "\n-{}".format(str(consequence))
+            return res
+    
+
 
 """
 Prototype for the Event class :
@@ -189,14 +310,8 @@ class Event():
             None (prints to console)
         """
         for i,choice in enumerate(self.choices):
-            print("Choice {} : {}".format(i+1, choice.text))
-            if choice.hasRequirement():
-                print("  Requirement : {}".format(choice.hasRequirement()))
-                print("  Skill Check : {} with treshold {}".format(choice.skill_check, choice.treshold))
-            for consequence in choice.consequences:
-                print("    Consequence : {}".format(consequence.text))
-                for impact in consequence.impacts:
-                    print("      Impact : {} {}".format(impact.amount, impact.stat))
+            print("Choice {}".format(i+1))
+            print("{}\n".format(str(choice)))
         
 
 if __name__ == "__main__":
