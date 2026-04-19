@@ -1,5 +1,10 @@
-.. woh_ai_documentation documentation master file, created by
-   sphinx-quickstart on Sun Apr 20 15:54:21 2025.
+.. woh_ai_documentation documentation master file, created by Mathis
+   TO CREATE AUTOMATICALLY THE API's DOCUMENTATION :
+   sphinx-apidoc -o docs/source src/ -f --separate
+
+   TO REBUILD THE DOCUMENTATION EACH TIME A DOCUMENT IS SAVED :
+   sphinx-autobuild docs/source docs/_build/html
+
    You can adapt this file completely to your liking, but it should at least
    contain the root `toctree` directive.
 

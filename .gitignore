@@ -4,3 +4,5 @@ __pycache__/
 venv
 src/Environment/__pycache__
 docs/_build
+docs/source/Environment*.rst
+docs/source/modules.rst
