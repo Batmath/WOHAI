@@ -1,4 +1,4 @@
-import event 
+from . import event
 import random
 
 class Location():
@@ -12,8 +12,10 @@ class Location():
         """
         Accessor that return the list of events that are attached to a specific location
                 
-        Input : -
-        Output : self.events
+        Input : 
+            -
+        Output : 
+            self.events
         """
         return self.events
     
@@ -21,8 +23,10 @@ class Location():
         """
         Accessor that return the list of ennemies that are attached to a specific location
                 
-        Input : -
-        Output : self.ennemies
+        Input : 
+            -
+        Output : 
+            self.ennemies
         """
         return self.ennemies
 
@@ -30,8 +34,10 @@ class Location():
         """
         Reset the list of accessible events at a given time (useful for when changing mysteries as there will be mystery-specific events)
                 
-        Input : -
-        Output : -
+        Input : 
+            -
+        Output : 
+            -
         """
         self.events = []
 
@@ -40,8 +46,11 @@ class Location():
         """
         Given the current character and mystery, give the list of accessible events (non specifc events and specific event for a given mystery and a given character).
 
-        Input : mystery, character
-        Output : -
+        Input : 
+            mystery 
+            character
+        Output : 
+            -
         """
         res = []
         for event in self.events:
@@ -67,8 +76,10 @@ class SpecialLocation(Location):
         """
         Method that return the consequences of the choice at index i
 
-        Input : -
-        Output : self.choices[i]
+        Input :
+            i : index of the choice selected
+        Output : 
+            self.choices[i] : the consequences of the choice at index i
         """
         if i > len(self.choices):
             raise IndexError("Le choix sélectionné n'existe pas")
@@ -88,8 +99,12 @@ class ShopLocation(Location):
         """
         Method that returns a list of items taking into account the presence of discount items or not, as well as the possession of a Yakuza Card (Perk that can be obtained for a player)
 
-        Input : -
-        Output : A random list of items 
+        Input :
+            n : Number of items to pick
+            yakuzaCard : Boolean indicating whether the player has the Yakuza Card or not
+            discount : Boolean indicating whether there are discount items or not
+        Output :
+            A random list of items 
         """
         random.seed(self.seed)
         discount_item = []
@@ -110,6 +125,9 @@ class ShopLocation(Location):
         """
         return self.purchasableItems
     
+
+if __name__ == '__main__':
+    main()
     
 
 

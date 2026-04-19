@@ -1,4 +1,3 @@
-
 class ConditionsUnmet(Exception):
     pass
 
@@ -180,5 +179,7 @@ class Weapon(Item):
     
     def IsFastEquipped(self):
         return self.fastEquip
-    
+
+if __name__ == '__main__':
+    main()
 

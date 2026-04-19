@@ -36,4 +36,7 @@ class Enemy():
         return self.actions
 
     def getSkill(self):
-        return self.skill    
+        return self.skill 
+
+if __name__ == '__main__':
+    main()
