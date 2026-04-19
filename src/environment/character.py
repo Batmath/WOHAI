@@ -21,50 +21,26 @@ characteristics : an array of format [STR,DEX,PER,KNW,CHR]
     spells : list of spells known by the character
 """
 class Character():
-    STR : int
-    DEX : int
-    PER : int
-    KNW : int
-    CHR : int
-    STA : int
-    REA : int
-    LCK : int
     
-    inventory : list # This list has to be define as a list of objects.
-    storage : list
+    # inventory has to be define as a list of objects.
+    # slots is a dictionnary of a list of 3 instances of Objects
 
-    exp : int
-    level : int
-    bullets : int
-    cigaret : int
-    inCombat : bool
-    perks : list
-    status : list
-    curses : list
-    
-    allies : list
-    injuries : list
-    spells : list
-    slots : dict # This is a dictionnary of a list of 3 instances of Objects
+    def __init__(self,stats:dict, bullets:int=0, cigarets:int=0, inCombat:bool = False, isDead:bool = False, allies:list = None, curses:list = None,
+                injuries:list = None, perks:list = None, slots:dict = None, spells:list = None, storage:list = None) -> None:
 
-    def __init__(self,stats, sta, rea, bullets=0, cigaret=0, allies = [], curses = [], injuries = [], perks = [], slots=[], spells=[]):
-        self.STR, self.DEX, self.PER, self.KNW, self.CHR, self.LCK = characteristics
-        self.STA = sta
-        self.REA = rea
-        self.currentStats = {"STR" : self.STR, "DEX" : self.DEX, "PER" : self.PER, "KNW" : self.KNW, "CHR" : self.CHR, "STA" : self.STA, "REA" : self.REA, "LCK" : self.LCK}
-        self.brutStats = {"STR" : self.STR, "DEX" : self.DEX, "PER" : self.PER, "KNW" : self.KNW, "CHR" : self.CHR, "STA" : self.STA, "REA" : self.REA, "LCK" : self.LCK}
+        self.currentStats = stats
+        self.brutStats = stats
         self.slots = {"A" : None, "B" : None, "C" : None}
         self.bullets = bullets
-        self.cigarets = cigaret
-        self.spells = spells
-        self.allies = allies
-        self.curses = curses
-        self.injuries = injuries
-        self.perks = perks
-        self.slots = slots
-        self.spells = spells
-        self.inCombat = False
-        self.isDead = False
+        self.cigarets = cigarets
+        self.spells = []
+        self.allies = []
+        self.curses = []
+        self.injuries = []
+        self.perks = []
+        self.spells = []
+        self.inCombat = inCombat
+        self.isDead = isDead
         self.storage = []
             
     def setBullets(self, n):
@@ -296,7 +272,7 @@ class Character():
             raise NonValidStat
         self.currentStats[stat] = value
     
-    def getStat(self, stat, value):
+    def getStat(self, stat):
         """
         Class method that fetches the current value of a stat of the character.
         Input :
@@ -388,7 +364,7 @@ class Character():
         Output:
             None
         """
-        # If inventory size is added, it needs to be modified here
+        # TODO : If inventory size is added, it needs to be modified here
         if not (item.isEquippable() or item.getSlot() == None):
             raise ItemError
         item_slot = item.getSlot()
@@ -444,4 +420,6 @@ class Character():
         item.setPosition(len(self.inventory) - 1)
 
 if __name__ == "__main__" :
-    test = Character()
+    test = Character({"STR" : 7, "DEX" : 5, "PER" : 9, "KNW" : 3, "CHR" : 2, "REA" : 21, "STA" : 21})
+    print(test.getStat("STR"))
+    print(test.getBrutStat("REA"))
