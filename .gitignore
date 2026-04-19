@@ -6,3 +6,6 @@ src/environment/__pycache__
 docs/_build
 docs/source/environment*.rst
 docs/source/modules.rst
+.coverage
+junit
+coverage.xml
