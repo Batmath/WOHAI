@@ -72,7 +72,7 @@ class God():
 
 class Item():
     type : int
-    effects : function 
+    #effects : function 
     name : str
     equipped : bool
     slot : str
