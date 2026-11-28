@@ -1,3 +1,18 @@
+#TODO : Add tests for the Stats class.
+#TODO : Add tests for the Character class. (Once everything has been checked)
+#TODO : Remove useless setters and getters
+#TODO : Setters needed for bullets (no negative)
+#TODO : Setters needed for cigarettes
+#TODO : Need do distinguish active traits (which are sorted by triggers) from lists of perks/spells/statuses... (Decide how to use that)
+#TODO : Method to add or remove statuses, effects. Etc.
+#TODO : Method to use objects
+#TODO : Method to use an object
+#TODO : Method to discard an ally
+#TODO : Method to use an ally
+#TODO : Add a sizeInventory variable
+
+from environment.types import Stats
+
 
 class NonValidStat(Exception):
     pass
@@ -5,367 +20,131 @@ class NonValidStat(Exception):
 class ItemError(Exception):
     pass
 
-"""
-Class representing a character in a game of world of Horror
-A character is initialized thanks to :
-characteristics : an array of format [STR,DEX,PER,KNW,CHR]
-    sta : integer representing the stamina of the character
-    rea : integer representing the reaction of the character
-    bullets : integer representing the number of bullets the character has
-    cigaret : integer representing the number of cigarets the character has
-    allies : list of allies accompanying the character
-    curses : list of curses affecting the character
-    injuries : list of injuries affecting the character
-    perks : list of perks owned by the character
-    slots : list of items equipped by the character
-    spells : list of spells known by the character
-"""
 class Character():
-    
-    # inventory has to be define as a list of objects.
-    # slots is a dictionnary of a list of 3 instances of Objects
+    """
+    This is a conceptual class representation of the player's entity inside of a run in the game World of Horror.
+        It contains the informations about the player, his stats, and his items, as well as information on his status
+    inside the game.
 
-    def __init__(self,stats:dict, bullets:int=0, cigarets:int=0, inCombat:bool = False, isDead:bool = False, allies:list = None, curses:list = None,
-                injuries:list = None, perks:list = None, slots:dict = None, spells:list = None, storage:list = None) -> None:
+    :param currentStats: Primary and secondary stats of the character.
+    :type currentStats: Instance of the class:`environment.character.Stats`
 
+    :param brutStats: Primary and secondary brut stats of the character (given at the Character's Initalisation).
+    :type brutStats: Instance of the class:`environment.character.Stats`
+
+    :param slots: Dict representing the equipment slots of the Character. Each slot corresponds to a type of item
+        (A,B,C). Each key correspond to an element of type class:`environment.misc.Item`
+    :type slots: dict
+
+    :param bullets: Integer count for the bullets possessed by the character. Bullets are consumable items used
+        with firearms.
+    :type bullets: int
+
+    :param cigarettes: Integer count for the cigarettes count. Cigarettes are consumable items the character can use
+        to gain temporary bonus (which then turns into malus).
+    :type cigarettes: int
+
+    :param allies: List of the allies possessed by the character. These allies can be used in combat or during
+        the game for different buffs/debuffs.
+    :type allies: list in Python 3.13 of instances of the class `environment.misc.Ally`
+
+    :param curses: List of the curses affecting the character. Curses are mystic debuffs that can most of 
+        the time be removed. The character can receive these in combat or during investigation phases.
+    :type curses: list in Python 3.13 of instances of the class `environment.misc.Curse`
+
+    :param injuries: List of the injuries the character is suffering from. Injuries are debuffs that the character
+        can receive while in combat or during investigation phases.
+    :type injuries: list in Python 3.13 of instances of the class `environment.misc.Injury`
+
+    :param perks: List of perks possessed by the character. Perks are buffs and/or new skills that can
+        be obtained while leveling up.
+    :type perks: list in Python 3.13 of instances of the class `environment.misc.Perk`
+
+    :param spells: List of the spells possessed by the character. These spells can be used in 
+        combat or during the game for different buffs/debuffs.
+    :type spells: list in Python 3.13 of instances of the class `environment.misc.Spell`
+
+    :param inventory: List representing the inventory of the character. The character's inventory contains
+        Items (Weapon, equipment...), some of them can be equipped.
+    :type inventory: list in Python 3.13 of instances of the class:`environment.misc.Item`
+
+    :param storage: List representing the storage of the character. The character's storage contains
+        Items (Weapons, equipments...) some of them can be equiped
+    :type storage: list in Python 3.13 of instances of the class:`environment.misc.Item`
+    """ 
+
+    def __init__(self,stats:Stats, bullets:int=0, cigarettes:int=0, inCombat:bool = False, isDead:bool = False, allies:list = None, curses:list = None,
+                injuries:list = None, perks:list = None, slots:dict = None, spells:list = None, storage:list = None, inventory:list = None) -> None:
+        """Constructor method 
+        """ 
         self.currentStats = stats
-        self.brutStats = stats
+        self.brutStats = Stats(**vars(stats))
         self.slots = {"A" : None, "B" : None, "C" : None}
         self.bullets = bullets
-        self.cigarets = cigarets
+        self.cigarettes = cigarettes
         self.spells = []
         self.allies = []
         self.curses = []
         self.injuries = []
         self.perks = []
         self.spells = []
+        self.inventory = []
         self.inCombat = inCombat
         self.isDead = isDead
         self.storage = []
-            
-    def setBullets(self, n):
-        """
-        Class method that sets the current number of bullets of the character to the wished amount.
 
-        Input : 
-            - n : number of bullets
+    def setBullets(self, n:int) -> None:
+        """Sets the new current number of bullets of the character.
 
-        Output:
-            None
+        :param n: Number of bullets
+        :type n: int
         """
         self.bullets = n
 
-    def getBullets(self):
-        """
-        Class method that fetches the current number of bullets of the character.
+    def setCigarette(self,n:int) -> None:
+        """Sets the new current number of cigarettes of the character.
 
-        Input :  
-            - n : number of bullets
-
-        Output:
-            None
+        :param n: Number of cigarettes
+        :type n: int
         """
-        return self.bullets
-
-    def setCigaret(self,n):
-        """
-        Class method that sets the current number of cigarets of the player to the wished amount.
-
-        Input :
-            - n : number of cigarets
-
-        Output :
-            None
-        """
-        self.cigarets = n
-    
-    def getCigaret(self):
-        """
-        Class method that fetchs the current number of cigarets held by the player.
-
-        Input :
-            None
-        Output :
-            cigarets : number of cigarets
-        """
-        return self.cigarets
-    
-    def getAllies(self):
-        """
-        Class method that fetch the list of allies of the character
-
-        Input :
-            None
-        Output :
-            allies : list of allies accompanying the character
-        """
-        return self.allies
-    
-    def getAlly(self, k):
-        """
-        Class method that fetch a specific ally in the list of allies accompanying the character
-
-        Input :
-            None
-        Ouput :
-            allies[k] : kth ally of the list of allies 
-        """
-        if k >= len(self.allies):
-            raise KeyError
-        return self.allies[k]
-    
-    def addAlly(self, ally):
-        """
-        Class method that add an ally in the list of allies accompanying the character (at the end)
-
-        Input:
-            ally : ally to add to the list of allies
-        Output:
-            None
-        """
-        ally.setPosition(len(self.allies))
-        self.allies.append(ally)
-        
-    def getSpells(self):
-        """
-        Class method that fetch the list of spells of the character
-        Input :
-            None
-        Output :
-            spells : list of spells known by the character
-        """
-        return self.spells
-    
-    def getSpell(self,k):
-        """
-        Class method that fetch a specific spell in the list of spells known by the character
-        Input :
-            None
-        Ouput :
-            spells[k] : kth spell of the list of spells
-        """
-        if k >= len(self.spells):
-            raise KeyError
-        return self.spells[k]
-
-    def addSpell(self, spell):
-        """
-        Class method that add a spell in the list of spells known by the character (at the end)
-        Input:
-            spell : spell to add to the list of spells
-        Output:
-            None
-        """
-        spell.setPositition(len(self.spells))
-        self.spells.append(spell)
-
-    def addPerk(self, perk):
-        """
-        Class method that add a perk in the list of perks of the character (at the end)
-        Input:
-            perk : perk to add to the list of perks
-        Output:
-            None
-        """
-
-        perk.setPositition(len(self.perks))
-        self.perks.append(perk)
-        
-    def getPerks(self, perk):
-        """
-        Class method that fetch the list of perks of the character
-        Input :
-            None
-        Output :
-            perks : list of perks of the character
-        """
-        return self.perks
-    
-    def getPerk(self, k):
-        """
-        Class method that fetch a specific perk in the list of perks of the character
-        Input :
-            None
-        Ouput :
-            perks[k] : kth perk of the list of perks
-        """
-        if k >= len(self.perks):
-            raise KeyError
-        return self.perks[k]
-    
-    def getCurses(self):
-        """
-        Class method that fetch the list of curses of the character
-        Input :
-            None
-        Output :
-            curses : list of curses of the character
-        """
-        return self.curses
-    
-    def getCurse(self,k):
-        """
-        Class method that fetch a specific curse in the list of curses of the character
-        Input :
-            None
-        Ouput :
-            curses[k] : kth curse of the list of curses
-        """
-        if k >= len(self.curses):
-            raise KeyError
-        return self.curses[k]
-
-    def addCurse(self, curse):
-        """
-        Class method that add a curse in the list of curses of the character (at the end)
-        Input:
-            curse : curse to add to the list of curses
-        Output:
-            None
-        """
-        curse.setPosition(len(self.curses))
-        self.curses.append(curse)
-
-    def getInjuries(self):
-        """
-        Class method that fetch the list of injuries of the character
-        Input :
-            None
-        Output :
-            injuries : list of injuries of the character
-        """
-        return self.injuries
-    
-    def getInjury(self,k):
-        """
-        Class method that fetch a specific injury in the list of injuries of the character
-        Input :
-            None
-        Ouput :
-            injuries[k] : kth injury of the list of injuries
-        """
-        if k >= len(self.injuries):
-            raise KeyError
-        return self.injuries[k]
-    
-    def addInjury(self, injury):
-        """
-        Class method that add an injury in the list of injuries of the character (at the end)
-        Input:
-            injury : injury to add to the list of injuries
-        Output:
-            None
-        """
-        injury.setPosition(len(self.injury))
-        self.injury.append(injury)
-    
-    def setStat(self, stat, value):
-        """
-        Class method that sets the current value of a stat of the character to the wished amount.
-        Input :
-            - stat : string representing the stat to modify (ex : "STR", "DEX", "PER", "KNW", "CHR", "STA", "REA", "LCK")
-            - value : new value of the stat
-        Output:
-            None
-        """
-        if stat not in self.currentStats:
-            raise NonValidStat
-        self.currentStats[stat] = value
-    
-    def getStat(self, stat):
-        """
-        Class method that fetches the current value of a stat of the character.
-        Input :
-            - stat : string representing the stat to fetch (ex : "STR", "DEX", "PER", "KNW", "CHR", "STA", "REA", "LCK")
-        Output:
-            currentStats[stat] : current value of the stat
-        """
-        if stat not in self.currentStats:
-            raise NonValidStat
-        return self.currentStats[stat]
-    
-    def getBrutStat(self, stat):
-        """
-        Class method that fetches the brut value of a stat of the character.
-        Input :
-            - stat : string representing the stat to fetch (ex : "STR", "DEX", "PER", "KNW", "CHR", "STA", "REA", "LCK")
-        Output:
-            brutStats[stat] : brut value of the stat
-        """
-        if stat not in self.brutStats:
-            raise NonValidStat
-        return self.brutStats[stat]
-
-    def checkCombat(self):
-        """
-        Class method that checks if the character is in combat.
-        Input :
-            None
-        Output:
-            inCombat : boolean representing if the character is in combat or not
-        """
-        return self.inCombat
-
-    def checkDead(self):
-        """
-        Class method that checks if the character is dead.
-        Input :
-            None
-        Output:
-            isDead : boolean representing if the character is dead or not
-        """
-        return self.isDead
+        self.cigarettes = n
     
     def setDeathStatus(self, val):
-        """
-        Class method that sets the death status of the character.
-        Input :
-            - val : boolean representing the death status to set
-        Output:
-            None
+        """Sets the death status of the character.
+
+        :param val: boolean representing the current death status of the player
+        :type val: bool
         """
         self.isDead = val
     
     def setCombatStatus(self, val):
-        """
-        Class method that sets the combat status of the character.
-        Input :
-            - val : boolean representing the combat status to set
-        Output:
-            None
+        """Sets the combat status of the character.
+
+        :param val: boolean representing the current combat status of the player
+        :type val: bool
         """
         self.setCombatStatus = val
     
-    def getSlot(self, slot):
-        """
-        Class method that fetches the item equipped in a specific slot of the character.
-        Input :
-            - slot : string representing the slot to fetch (ex : "A", "B", "C")
-        Output:
-            self.slot[slot] : item equipped in the slot
-        """
-        return self.slot[slot]
-    
     def isEmptySlot(self, slot):
-        """
-        Class method that checks if a specific slot of the character is empty.
-        Input :
-            - slot : string representing the slot to check (ex : "A", "B", "C")
-        Output:
-            boolean representing if the slot is empty or not
+        """Checks if a specific slot of the character is empty.
+
+        :param slot: char indicating the slot that has to be checked (ex : "A", "B", "C")
+        :type slot: str
+
+        :return: A boolean indicating if the character is equipped with an item at the specific slot `slot`
+        :rtype: bool
         """
         return self.slot[slot] == None
     
     def equip(self, item):
-        """
-        Class method that equips an item to the character.
-        Input :
-            - item : item to equip
-        Output:
-            None
+        """Equip an item to the character according to the item's slot.
+
+        :param item: Instance of the :class:`environment.misc.Item` that needs to be equipped to the character
+        :type slot: :class:`environment.misc.Item`
         """
         # TODO : If inventory size is added, it needs to be modified here
-        if not (item.isEquippable() or item.getSlot() == None):
+        # TODO : Add a addInventory method and modify equip to add to the charcter's inventory
+        if (not item.isEquippable() or item.getSlot() == None):
             raise ItemError
         item_slot = item.getSlot()
         if not self.isEmptySlot(item_slot):
@@ -386,12 +165,14 @@ class Character():
             item.setEquipStatus(True)
 
     def sendStorage(self,item):
-        """
-        Class method that sends an item from the inventory to the storage of the character.
-        Input :
-            - item : item to send to the storage
-        Output:
-            None
+        # TODO: Change logic default. The Item stores its position in the inventory, but it shouldn't, the inventory should manage this
+        # TODO : Change or add another Error to be more explicit than "ItemError"
+        """Send an item from the character's inventory to its storage
+
+        :param item: Instance of the :class:`environment.misc.Item` that is in the inventory and has to be sent to the storage
+        :type slot: :class:`environment.misc.Item`
+
+        :raises ItemError: Raises an ItemError if the item isn't located in the inventory.
         """
         inv_index = item.getPosition()
 
@@ -404,12 +185,12 @@ class Character():
         return
     
     def transferToInventory(self, item):
-        """
-        Class method that transfers an item from the storage to the inventory of the character.
-        Input :
-            - item : item to transfer to the inventory
-        Output:
-            None
+        """Send an item from the character's storage to its inventory
+
+        :param item: Instance of the :class:`environment.misc.Item` that is in the storage and has to be sent to the inventory
+        :type slot: :class:`environment.misc.Item`
+
+        :raises ItemError: Raises an ItemError if the item isn't located in the storage.
         """
         inv_index = item.getPosition()
         if inv_index == None :
@@ -420,6 +201,6 @@ class Character():
         item.setPosition(len(self.inventory) - 1)
 
 if __name__ == "__main__" :
-    test = Character({"STR" : 7, "DEX" : 5, "PER" : 9, "KNW" : 3, "CHR" : 2, "REA" : 21, "STA" : 21})
-    print(test.getStat("STR"))
-    print(test.getBrutStat("REA"))
+    stats = Stats(7,8,5,9,6,3,4,21)
+    test = Character(stats)
+    Stats()
