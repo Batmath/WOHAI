@@ -1,60 +1,68 @@
-from . import event
+from environment import event
+from environment.enemies import Enemy
 import random
 
 class Location():
 
-    def __init__(self, events = [], ennemies = []):
-        self.events = events
-        self.ennemies = ennemies
+    def __init__(self, events:list[event.Event]|None = None, ennemies:list[Enemy]|None = None):
+        """Constructor method
+
+        :param events: Events that can happen at this location. Defaults to a new empty list.
+        :type events: list[:class:`environment.event.Event`] | None, optional
+
+        :param ennemies: Enemies that can be met at this location. Defaults to a new empty list.
+        :type ennemies: list[:class:`environment.enemies.Enemy`] | None, optional
+
+        :raises TypeError: If ``events`` or ``ennemies`` is neither a list nor None
+        """
+        if events is not None and not isinstance(events, list):
+            raise TypeError(f"Location error : events must be a list or None, not {type(events).__name__}")
+        if ennemies is not None and not isinstance(ennemies, list):
+            raise TypeError(f"Location error : ennemies must be a list or None, not {type(ennemies).__name__}")
+        self.events = events if events is not None else []
+        self.ennemies = ennemies if ennemies is not None else []
         self.accessibleEvents = []
         
     def getEvents(self):
-        """
-        Accessor that return the list of events that are attached to a specific location
-                
-        Input : 
-            -
-        Output : 
-            self.events
+        """Returns the list of events that are attached to the location.
+
+        :return: The events of the location
+        :rtype: list[:class:`environment.event.Event`]
         """
         return self.events
     
     def getEnnemies(self):
-        """
-        Accessor that return the list of ennemies that are attached to a specific location
-                
-        Input : 
-            -
-        Output : 
-            self.ennemies
+        """Returns the list of enemies that are attached to the location.
+
+        :return: The enemies of the location
+        :rtype: list[:class:`environment.enemies.Enemy`]
         """
         return self.ennemies
 
     def resetAccessibleEvents(self):
+        """Resets the list of accessible events (useful when changing mysteries, as there are mystery-specific events).
         """
-        Reset the list of accessible events at a given time (useful for when changing mysteries as there will be mystery-specific events)
-                
-        Input : 
-            -
-        Output : 
-            -
-        """
-        self.events = []
+        self.accessibleEvents = []
 
     def getAccessibleEvents(self, mystery, character):
-        self.resetAccessibleEvents()
-        """
-        Given the current character and mystery, give the list of accessible events (non specifc events and specific event for a given mystery and a given character).
+        """Computes the events accessible at the location for the current mystery and character, and stores
+        them in ``accessibleEvents``.
 
-        Input : 
-            mystery 
-            character
-        Output : 
-            -
+        An event is accessible if it isn't specific to a mystery or a character, or if it is specific to the
+        given mystery and/or the given character.
+
+        :param mystery: The current mystery
+        :type mystery: Any object with an ``id`` attribute
+
+        :param character: The current character
+        :type character: Any object with an ``id`` attribute
         """
+        self.resetAccessibleEvents()
         res = []
         for event in self.events:
-            if ((not event.isMysterySpecific() and not event.isSpecific()) or (event.isMysterySpecific() and event.specific_mystery == mystery.id) or (event.isSpecific() and event.specific_character == character.id)):
+            mystery_ok = event.specific_mystery is None or event.specific_mystery == mystery.id
+            character_ok = event.specific_character is None or event.specific_character == character.id
+            if mystery_ok and character_ok:
                 res.append(event)
         self.accessibleEvents = res
 
@@ -64,22 +72,21 @@ class SpecialLocation(Location):
         self.choices = choices
     
     def getChoices(self):
-        """
-        Method that return the list of consequences for each choice available to a user
+        """Returns the list of the choices available to the player at the location.
 
-        Input : -
-        Output : self.choices
+        :return: The choices of the location
+        :rtype: list
         """
         return self.choices
     
     def getChoice(self, i):
-        """
-        Method that return the consequences of the choice at index i
+        """Returns the choice at index ``i``.
 
-        Input :
-            i : index of the choice selected
-        Output : 
-            self.choices[i] : the consequences of the choice at index i
+        :param i: Index of the selected choice
+        :type i: int
+
+        :return: The choice at index ``i``
+        :raises IndexError: If ``i`` isn't a valid index of the list of choices
         """
         if i > len(self.choices):
             raise IndexError("Le choix sélectionné n'existe pas")
@@ -88,23 +95,28 @@ class SpecialLocation(Location):
     
 class ShopLocation(Location):
 
-    def __init___(self, availableItems, seed, discountItems):
+    def __init__(self, availableItems, seed, discountItems):
         super().__init__()
         self.availableItems = availableItems
-        self.purchasableItems = self.pickItems()
         self.seed = seed
         self.discountItems = discountItems
+        self.purchasableItems = self.pickItems()
         
     def pickItems(self, n, yakuzaCard = False, discount = False):
-        """
-        Method that returns a list of items taking into account the presence of discount items or not, as well as the possession of a Yakuza Card (Perk that can be obtained for a player)
+        """Picks a random list of items for the shop, taking into account the presence of discount items,
+        as well as the possession of a Yakuza Card (perk that can be obtained by the player).
 
-        Input :
-            n : Number of items to pick
-            yakuzaCard : Boolean indicating whether the player has the Yakuza Card or not
-            discount : Boolean indicating whether there are discount items or not
-        Output :
-            A random list of items 
+        :param n: Number of items to pick
+        :type n: int
+
+        :param yakuzaCard: Indicates whether the player has the Yakuza Card. Defaults to False.
+        :type yakuzaCard: bool, optional
+
+        :param discount: Indicates whether there are discount items. Defaults to False.
+        :type discount: bool, optional
+
+        :return: A random list of items
+        :rtype: list[:class:`environment.items.Item`]
         """
         random.seed(self.seed)
         discount_item = []
@@ -117,17 +129,9 @@ class ShopLocation(Location):
             return(random.choices(self.availableItems, k = n+1))
     
     def getPurchasableItems(self):
-        """
-        Method that returns the list of purchasable item
+        """Returns the list of items that can be bought in the shop.
 
-        Input : -
-        Output : The list of purchasable items
+        :return: The purchasable items
+        :rtype: list[:class:`environment.items.Item`]
         """
         return self.purchasableItems
-    
-
-if __name__ == '__main__':
-    main()
-    
-
-
