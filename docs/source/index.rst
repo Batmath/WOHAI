@@ -8,7 +8,7 @@
    You can adapt this file completely to your liking, but it should at least
    contain the root `toctree` directive.
 
-woh_ai_documentation documentation
+Word of Horror AI (WOHAI) Project
 ==================================
 
 Add your content using ``reStructuredText`` syntax. See the
