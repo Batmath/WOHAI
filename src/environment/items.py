@@ -1,5 +1,6 @@
+from environment.passives import Passive
 from environment.status import Rule, Usable
-from environment.types import WEAPON_STATS, Condition, Effect, StatName
+from environment.types import WEAPON_STATS, Condition, DamageType, Effect, PassiveScope, StatName
 
 class Item(Usable):
     """
@@ -7,10 +8,11 @@ class Item(Usable):
     It is stored in the character's inventory or storage, and can be equipped, used, thrown or sold
     depending on its attributes.
 
-    For now, the logic is the following. An item stores its effect (an :class:`environment.modifiers.ObjectChange`
-    if complicated, or a :class:`environment.modifiers.StatChange`), which is applied once when the item is equipped and
-    unapplied when it is unequipped. If other effects are applied when the item is discarded, they are stored in
-    ``discard_effect`` (in addition to the stat and object changes).
+    The ``passives`` of the item count for the character (ex : a stat bonus, more inventory places) while the item is
+    equipped, or while it is carried if its ``passive_scope`` is :attr:`environment.types.PassiveScope.CARRIED`.
+    They are never applied to the character : the values that count are computed when needed (see
+    :meth:`environment.character.Character.stat`), so unequipping the item has nothing to undo. If other effects are applied when the item is discarded, they are
+    stored in ``discard_effect``.
 
     The item reacts to the moments of the game (ex : on-hit, end-turn) through its rules : see
     :class:`environment.status.Triggerable` and :meth:`environment.status.Triggerable.react_to`.
@@ -57,14 +59,25 @@ class Item(Usable):
     :param discardable: Indicates if the item can be discarded at all (ex : a cursed item). Defaults to True.
     :type discardable: bool, optional
 
+    :param passives: Passive effects of the item (see :mod:`environment.passives`, ex : ``[StatBonus(1, StatName.STR)]``
+        or ``[InventoryBonus(2)]``). Where the item has to be for them to count is given by ``passive_scope``.
+        Defaults to a new empty list.
+    :type passives: list[:class:`environment.passives.Passive`], optional
+
+    :param passive_scope: Where the item has to be for its passive effects to count : only while equipped
+        (:attr:`environment.types.PassiveScope.EQUIPPED`), or as soon as it is carried, in the inventory or equipped
+        (:attr:`environment.types.PassiveScope.CARRIED`). Defaults to ``PassiveScope.EQUIPPED``.
+    :type passive_scope: :class:`environment.types.PassiveScope`, optional
+
     :raises ValueError: If ``sell_price`` is less than 0
     """
 
     def __init__(self, name, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, use_condition:Condition|None = None, use_effect:Effect|None = None,
                  sell_price:int|None = None, throw_damage:int|None = None, traits:list[str]|None = None, usable:bool = False,
-                 usable_combat:bool = False, slot:str|None = None, discardable:bool = True):
-        
+                 usable_combat:bool = False, slot:str|None = None, discardable:bool = True,
+                 passives:list[Passive]|None = None, passive_scope:PassiveScope = PassiveScope.EQUIPPED):
+
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, use_condition=use_condition, use_effect=use_effect)
         
@@ -74,6 +87,8 @@ class Item(Usable):
         self.usable = usable
         self.usable_combat = usable_combat
         self.slot = slot
+        self.passives = passives if passives is not None else []
+        self.passive_scope = passive_scope
 
     @property
     def is_equippable(self):
@@ -130,8 +145,8 @@ class Weapon(Item):
     :param melee_damage: Damage dealt by the weapon in melee.
     :type melee_damage: int
 
-    :param damage_type: Type of the damage dealt by the weapon.
-    :type damage_type: str
+    :param damage_type: Type of the damage dealt by the weapon (sharp, blunt or firearm).
+    :type damage_type: :class:`environment.types.DamageType`
 
     :param melee_damage_stat: Stat the melee damage depends on.
     :type melee_damage_stat: :class:`environment.types.StatName`
@@ -142,7 +157,9 @@ class Weapon(Item):
     :param hit_chance: Chance for the weapon to hit its target.
     :type hit_chance: int
 
-    :param speed: Speed of the weapon.
+    :param speed: Cost of one attack with the weapon on the combat timeline. During a turn, the player has a timeline
+        budget, and each attack uses ``speed`` from it : ex : with a timeline of 200 and a weapon of speed 60, the simple
+        attack action can be used 3 times in the turn.
     :type speed: int
 
     :param firing_damage: Damage dealt when the weapon fires. ``None`` if the weapon is not a firearm. Defaults to None.
@@ -154,6 +171,7 @@ class Weapon(Item):
 
     :raises ValueError: If ``firing_damage_stat`` is not one of the stats in :data:`environment.types.WEAPON_STATS`
         (STR, DEX, PER, KNW, CHA)
+    :raises TypeError: If ``damage_type`` isn't a :class:`environment.types.DamageType` (ex : a raw string)
 
     :param throw_damage: Damage dealt when the weapon is thrown. Defaults to 0.
     :type throw_damage: int, optional
@@ -166,19 +184,30 @@ class Weapon(Item):
 
     :param discardable: Indicates if the weapon can be discarded at all. Defaults to True.
     :type discardable: bool, optional
+
+    :param passives: Passive effects of the weapon. Defaults to a new empty list.
+    :type passives: list[:class:`environment.passives.Passive`], optional
+
+    :param passive_scope: Where the weapon has to be for its passive effects to count (see :class:`Item`).
+        Defaults to ``PassiveScope.EQUIPPED``.
+    :type passive_scope: :class:`environment.types.PassiveScope`, optional
     """
-    def __init__(self,  name, melee_damage:int,  damage_type:str, melee_damage_stat:StatName, handed:int, hit_chance:int, speed:int,
+    def __init__(self,  name, melee_damage:int,  damage_type:DamageType, melee_damage_stat:StatName, handed:int, hit_chance:int, speed:int,
                  rules:list[Rule]|None = None, discard_condition:Condition|None = None, discard_effect:Effect|None = None,
                  use_condition:Condition|None = None, use_effect:Effect|None = None, traits:list[str]|None = None,
                  firing_damage:int|None = None, firing_damage_stat:StatName|None = None, sell_price:int|None = None, throw_damage:int|None = 0,
                  usable:bool = False, usable_combat:bool = False, slot:str|None = "A", fast_equip:bool = False,
-                 discardable:bool = True):
+                 discardable:bool = True, passives:list[Passive]|None = None,
+                 passive_scope:PassiveScope = PassiveScope.EQUIPPED):
 
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          use_condition=use_condition, use_effect=use_effect, sell_price=sell_price,
                          throw_damage=throw_damage, traits=traits, usable=usable, usable_combat=usable_combat,
-                         slot=slot, discardable=discardable)
-        
+                         slot=slot, discardable=discardable, passives=passives, passive_scope=passive_scope)
+
+        if not isinstance(damage_type, DamageType):
+            raise TypeError(f"Weapon error : damage_type must be a DamageType (ex : DamageType.SHARP), "
+                            f"not {damage_type!r}")
         if firing_damage_stat is not None and firing_damage_stat not in WEAPON_STATS:
             raise ValueError(f"Weapon error : {firing_damage_stat} cannot be a firing damage stat "
                              f"(allowed : {', '.join(sorted(s.value for s in WEAPON_STATS))})")
