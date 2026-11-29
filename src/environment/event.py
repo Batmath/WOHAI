@@ -1,5 +1,5 @@
 from environment.modifiers import EffectModifier, Modifier
-from environment.types import StatName
+from environment.types import Condition, StatName
 
 
 """
@@ -34,11 +34,47 @@ Each Choice instance has four member variables :
 """
 class Choice:
     def __init__(self, text:str, skill_check:StatName|None = None, treshold:int|None = None,
-                 consequences:list[Consequence]|None = None):
+                 consequences:list[Consequence]|None = None, cost:list[Modifier]|None = None,
+                 condition:Condition|None = None):
+        """Constructor method
+
+        A choice is an option offered to the player, either during an event or as an action
+        available at a location (see :class:`environment.location.Location`).
+
+        :param text: Text displayed for the choice
+        :type text: str
+
+        :param skill_check: Stat checked when the choice is picked, None if there is no skill check. Defaults to None.
+        :type skill_check: :class:`environment.types.StatName`, optional
+
+        :param treshold: Treshold of the skill check, None if there is no skill check. Defaults to None.
+        :type treshold: int, optional
+
+        :param consequences: Consequences of the choice. Defaults to a new empty list.
+        :type consequences: list[:class:`Consequence`], optional
+
+        :param cost: What the player pays to pick the choice (ex : Doom, money). Defaults to a new empty list.
+        :type cost: list[:class:`environment.modifiers.Modifier`], optional
+
+        :param condition: Function taking the game state and returning True if the choice is available
+            (ex : action unlocked, enough money, item owned). None if the choice is always available. Defaults to None.
+        :type condition: :data:`environment.types.Condition`, optional
+        """
         self.text = text
         self.skill_check = skill_check
         self.treshold = treshold
         self.consequences = consequences if consequences is not None else [] # list of Consequence objects
+        self.cost = cost if cost is not None else []
+        self.condition = condition
+
+    def is_available(self, state) -> bool:
+        """Checks if the choice can currently be picked by the player.
+
+        :param state: The current game state, given to :attr:`condition`
+        :return: True if the choice has no condition or if its condition is met, False otherwise
+        :rtype: bool
+        """
+        return self.condition is None or bool(self.condition(state))
 
     def hasRequirement(self):
         """
