@@ -19,7 +19,7 @@ class StatName(Enum):
 
     Use it whenever a stat has to be referenced instead of a raw string (e.g. ``StatName.REA`` rather
     than ``"REA"``), so that a typo raises an error immediately instead of silently targeting a stat
-    that doesn't exist. It is used by :class:`environment.modifiers.Modifier` to indicate which stat is
+    that doesn't exist. It is used by :class:`environment.modifiers.StatChange` to indicate which stat is
     changed, and by :class:`environment.items.Weapon` to indicate which stat a weapon's damage depends on.
 
     Each member's value is the name of the matching field of :class:`environment.types.Stats`, so the

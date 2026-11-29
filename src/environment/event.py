@@ -18,7 +18,7 @@ How it is represented here :
 - :class:`Choice` : one option offered to the player. The same class is used for the fixed actions of a location.
 - :class:`Consequence` : one outcome of a choice.
 """
-from environment.modifiers import EffectModifier, Modifier
+from environment.modifiers import Impact, StatChange
 from environment.types import Condition, StatName
 
 
@@ -26,32 +26,33 @@ class Consequence:
     """
     One outcome of a :class:`Choice` : the text shown to the player, and the changes applied to the character.
 
-    Ex : ``Consequence("You feel stronger", [Modifier(2, StatName.STR)])``.
+    Ex : ``Consequence("You feel stronger", [StatChange(2, StatName.STR)])``.
 
     :param text: Text displayed when the consequence is applied.
     :type text: str
 
-    :param impacts: Changes applied to the character : a :class:`environment.modifiers.Modifier` for a stat change,
-        or an :class:`environment.modifiers.EffectModifier` to give or remove an object (item, ally, curse, injury,
-        spell).
-    :type impacts: list[:class:`environment.modifiers.Modifier` | :class:`environment.modifiers.EffectModifier`]
+    :param impacts: Changes applied by the consequence, each following the :class:`environment.modifiers.Impact`
+        interface : a :class:`environment.modifiers.StatChange` for a stat change, or an
+        :class:`environment.modifiers.ObjectChange` to give or remove an object (item, ally, curse, injury, spell).
+    :type impacts: list[:class:`environment.modifiers.Impact`]
     """
-    # TODO : Nothing applies the impacts to the character yet. An outcome leading to a combat
-    #        isn't represented either.
+    # NOTE : The impacts are applied on the game state (which contains the character), not directly on the
+    #        character, like every effect of the game (see environment.types.Effect) : a consequence can also
+    #        change things outside the character (ex : start a combat, set a flag).
+    # TODO : An outcome leading to a combat isn't represented yet (ex : a new kind of Impact).
 
-    def __init__(self, text:str, impacts:list[Modifier | EffectModifier]) -> None:
+    def __init__(self, text:str, impacts:list[Impact]) -> None:
         self.text = text
         self.impacts = impacts
 
     def __str__(self):
-        """Returns a readable representation of the consequence : its text, then one line per impact.
+        """Returns a readable representation of the consequence : its text, then one line per impact, as given by
+        :meth:`environment.modifiers.Impact.describe` (ex : ``+2 STR``, ``Gain : Knife``).
 
-        :return: The text of the consequence and its impacts (ex : ``2 STR``)
+        :return: The text of the consequence and its impacts
         :rtype: str
         """
-        # NOTE : Only works with Modifier impacts for now. An EffectModifier has no ``stat``,
-        #        so a consequence containing one raises an AttributeError here.
-        return "{}\n Impacts:\n{}".format(self.text, "\n".join(["\t{} {}".format(impact.amount, impact.stat.value) for impact in self.impacts]))
+        return "{}\n Impacts:\n{}".format(self.text, "\n".join(["\t{}".format(impact.describe()) for impact in self.impacts]))
 
 
 class Choice:
@@ -84,7 +85,7 @@ class Choice:
     :type consequences: list[:class:`Consequence`], optional
 
     :param cost: What the player pays to pick the choice (ex : Doom, money). Defaults to a new empty list.
-    :type cost: list[:class:`environment.modifiers.Modifier`], optional
+    :type cost: list[:class:`environment.modifiers.StatChange`], optional
 
     :param condition: Condition that has to be met for the choice to be available (ex : action unlocked, enough
         money, item owned). None if the choice is always available. Defaults to None.
@@ -96,7 +97,7 @@ class Choice:
     #        are still to be implemented (ex : a ``resolve(character, rng)`` method returning the Consequence).
 
     def __init__(self, text:str, skill_check:StatName|None = None, treshold:int|None = None,
-                 consequences:list[Consequence]|None = None, cost:list[Modifier]|None = None,
+                 consequences:list[Consequence]|None = None, cost:list[StatChange]|None = None,
                  condition:Condition|None = None):
         self.text = text
         self.skill_check = skill_check
@@ -224,12 +225,12 @@ class Event():
 if __name__ == "__main__":
 
     choice_stares_back = Choice("Stares back", StatName.STR, 12, [
-        Consequence("The god is pleased with your strength", [Modifier(2, StatName.REA), Modifier(2, StatName.STA)]),
-        Consequence("The god is angered by your weakness", [Modifier(-4, StatName.REA)])
+        Consequence("The god is pleased with your strength", [StatChange(2, StatName.REA), StatChange(2, StatName.STA)]),
+        Consequence("The god is angered by your weakness", [StatChange(-4, StatName.REA)])
     ])
 
     choice_runs_away = Choice("Runs away", None, None, [
-        Consequence("The god respects your caution", [Modifier(1, StatName.LCK)])
+        Consequence("The god respects your caution", [StatChange(1, StatName.LCK)])
     ])
     event = Event(1, "An old god has risen from its slumber. It stares at you..", [choice_stares_back, choice_runs_away], 2, "Encounter with the Old God")
     event.readChoices()

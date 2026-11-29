@@ -7,10 +7,10 @@ class Item(Usable):
     It is stored in the character's inventory or storage, and can be equipped, used, thrown or sold
     depending on its attributes.
 
-    For now, the logic is the following. An item stores its effect (an :class:`environment.modifiers.EffectModifier`
-    if complicated, or a :class:`environment.modifiers.Modifier`), which is applied once when the item is equipped and
+    For now, the logic is the following. An item stores its effect (an :class:`environment.modifiers.ObjectChange`
+    if complicated, or a :class:`environment.modifiers.StatChange`), which is applied once when the item is equipped and
     unapplied when it is unequipped. If other effects are applied when the item is discarded, they are stored in
-    ``discard_effect`` (in addition to the effect modifiers).
+    ``discard_effect`` (in addition to the stat and object changes).
 
     The item reacts to the moments of the game (ex : on-hit, end-turn) through its rules : see
     :class:`environment.status.Triggerable` and :meth:`environment.status.Triggerable.react_to`.
