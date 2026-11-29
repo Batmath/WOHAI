@@ -46,7 +46,7 @@ class Location():
         self.actions = actions if actions is not None else []
         self.investigable = investigable
         self.check_modifier = check_modifier
-        self.accessibleEvents = []
+        self.accessible_events = []
 
     def available_actions(self, state) -> list[event.Choice]:
         """Returns the actions of the location that the player can currently pick.
@@ -57,30 +57,15 @@ class Location():
         """
         return [action for action in self.actions if action.is_available(state)]
         
-    def getEvents(self):
-        """Returns the list of events that are attached to the location.
 
-        :return: The events of the location
-        :rtype: list[:class:`environment.event.Event`]
-        """
-        return self.events
-    
-    def getEnnemies(self):
-        """Returns the list of enemies that are attached to the location.
-
-        :return: The enemies of the location
-        :rtype: list[:class:`environment.enemies.Enemy`]
-        """
-        return self.ennemies
-
-    def resetAccessibleEvents(self):
+    def reset_accessible_events(self):
         """Resets the list of accessible events (useful when changing mysteries, as there are mystery-specific events).
         """
-        self.accessibleEvents = []
+        self.accessible_events = []
 
-    def getAccessibleEvents(self, mystery, character):
+    def get_accessible_events(self, mystery, character):
         """Computes the events accessible at the location for the current mystery and character, and stores
-        them in ``accessibleEvents``.
+        them in ``accessible_events``.
 
         An event is accessible if it isn't specific to a mystery or a character, or if it is specific to the
         given mystery and/or the given character.
@@ -91,34 +76,34 @@ class Location():
         :param character: The current character
         :type character: Any object with an ``id`` attribute
         """
-        self.resetAccessibleEvents()
+        self.reset_accessible_events()
         res = []
         for event in self.events:
             mystery_ok = event.specific_mystery is None or event.specific_mystery == mystery.id
             character_ok = event.specific_character is None or event.specific_character == character.id
             if mystery_ok and character_ok:
                 res.append(event)
-        self.accessibleEvents = res
+        self.accessible_events = res
 
 class ShopLocation(Location):
 
-    def __init__(self, availableItems, seed, discountItems, n_items):
+    def __init__(self, available_items, seed, discount_items, n_items):
         super().__init__()
-        self.availableItems = availableItems
+        self.available_items = available_items
         self.seed = seed
-        self.discountItems = discountItems
+        self.discount_items = discount_items
         self.n_items = n_items
-        self.purchasableItems = self.pickItems(self.n_items)
+        self.purchasable_items = self.pick_items(self.n_items)
         
-    def pickItems(self, n, yakuzaCard = False, discount = False):
+    def pick_items(self, n, yakuza_card = False, discount = False):
         """Picks a random list of items for the shop, taking into account the presence of discount items,
         as well as the possession of a Yakuza Card (perk that can be obtained by the player).
 
         :param n: Number of items to pick
         :type n: int
 
-        :param yakuzaCard: Indicates whether the player has the Yakuza Card. Defaults to False.
-        :type yakuzaCard: bool, optional
+        :param yakuza_card: Indicates whether the player has the Yakuza Card. Defaults to False.
+        :type yakuza_card: bool, optional
 
         :param discount: Indicates whether there are discount items. Defaults to False.
         :type discount: bool, optional
@@ -129,17 +114,10 @@ class ShopLocation(Location):
         random.seed(self.seed)
         discount_item = []
         if discount:
-            discount_item = random.choices(self.discountItems, k = 1)
-            discount_item[0].setPrice(1)
-        if yakuzaCard:
-            return(random.choices(self.availableItems, k = n+1))
+            discount_item = random.choices(self.discount_items, k = 1)
+            discount_item[0].sell_price = 1
+        if yakuza_card:
+            return(random.choices(self.available_items, k = n+1))
         else:
-            return(random.choices(self.availableItems, k = n+1))
+            return(random.choices(self.available_items, k = n+1))
     
-    def getPurchasableItems(self):
-        """Returns the list of items that can be bought in the shop.
-
-        :return: The purchasable items
-        :rtype: list[:class:`environment.items.Item`]
-        """
-        return self.purchasableItems
