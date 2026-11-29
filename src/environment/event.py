@@ -127,7 +127,7 @@ class Scene:
         for impact in self.impacts:
             impact.apply(state)
 
-    def getChoice(self, i):
+    def get_choice(self, i):
         """Returns the choice at index ``i``.
 
         :param i: Index of the choice
@@ -139,7 +139,7 @@ class Scene:
         :raises IndexError: If ``i`` isn't a valid index of the list of choices
         """
         if i >= len(self.choices) or i < 0:
-            raise IndexError("getChoice Error : tried to select an unrecognized choice on the scene \"{}\"".format(self.text))
+            raise IndexError("get_choice Error : tried to select an unrecognized choice on the scene \"{}\"".format(self.text))
         return self.choices[i]
 
     def leaves(self) -> list["Scene"]:
@@ -155,7 +155,7 @@ class Scene:
             return [self]
         return [leaf for choice in self.choices for outcome in choice.outcomes for leaf in outcome.leaves()]
 
-    def readChoices(self):
+    def read_choices(self):
         """Prints the choices of the scene in a readable format, numbered from 1.
         """
         for i,choice in enumerate(self.choices):
@@ -337,7 +337,8 @@ class CheckedChoice(Choice):
         It only decides the scene reached : it doesn't apply its impacts (see :meth:`Scene.apply`), and doesn't pay
         the cost of the choice.
 
-        :param state: The current game state. Its ``character.currentStats`` gives the value of the checked stat.
+        :param state: The current game state. ``state.character.stat(...)`` gives the value of the checked stat,
+            bonuses of the equipped items included (see :meth:`environment.character.Character.stat`).
         :type state: :class:`environment.gamestate.GameState`
 
         :param rng: Random generator used for the roll. A generator created with a fixed seed
@@ -351,7 +352,7 @@ class CheckedChoice(Choice):
         :return: The scene reached
         :rtype: :class:`Scene`
         """
-        stat = getattr(state.character.currentStats, self.skill_check.value)
+        stat = state.character.stat(self.skill_check)
         return self.success if skill_check_passes(stat, rng, modifier) else self.failure
 
     def _format(self, depth:int) -> str:
@@ -380,7 +381,7 @@ class Event():
 
     Events are drawn from the pool of the investigated location : generic events can happen in any run, while others
     are attached to the current mystery, to a specific character or to a specific god.
-    :meth:`environment.location.Location.getAccessibleEvents` uses these attachments to keep only the events that can
+    :meth:`environment.location.Location.get_accessible_events` uses these attachments to keep only the events that can
     happen in the current run.
 
     To check if an event is attached to a character, a mystery or a god, test the matching attribute against None
