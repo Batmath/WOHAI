@@ -7,6 +7,9 @@ class Injury(Status):
     An injury the character is suffering from. It is a :class:`environment.status.Status` with a severity,
     that can be healed.
 
+    Ex : ``Injury(2, "Deep cut", passives=[MaxStatPercentBonus(-10, StatName.STA)])`` lowers the maximum Stamina by 10%
+    for as long as the character has the injury.
+
     The parameters inherited from :class:`environment.status.Status` are described there.
 
     :param severity: Severity of the injury.

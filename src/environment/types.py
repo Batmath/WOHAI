@@ -54,6 +54,19 @@ class Trigger(Enum):
     END_TURN = "end-turn"
     ON_INVESTIGATION = "on-investigation"
 
+class DamageType(Enum):
+    """
+    Enumeration of the types of damage a weapon can deal.
+
+    Use it instead of a raw string (e.g. ``DamageType.SHARP`` rather than ``"sharp"``), so that a typo raises an error
+    immediately. It is used by :class:`environment.items.Weapon` to indicate the type of its damage.
+
+    Members : ``SHARP`` (ex : a katana, an axe), ``BLUNT`` (ex : a bat, a shovel) and ``FIREARM`` (ex : a rifle).
+    """
+    SHARP = "sharp"
+    BLUNT = "blunt"
+    FIREARM = "firearm"
+
 class PassiveScope(Enum):
     """
     Enumeration of where an item has to be for its passive effects (see :mod:`environment.passives`) to count.
@@ -70,7 +83,11 @@ class PassiveScope(Enum):
     EQUIPPED = "equipped"
     CARRIED = "carried"
 
+WEAPON_STATS = {StatName.STR, StatName.DEX, StatName.PER, StatName.KNW, StatName.CHA}
 """Stats a weapon's damage can depend on (Strength, Dexterity, Perception, Knowledge and Charisma)."""
+
+STATS_WITH_MAXIMUM = {StatName.STA, StatName.REA}
+"""Stats that have a maximum (Stamina and Reason) : their current value can't go above it. The other stats have none."""
 
 @dataclass
 class Stats:

@@ -67,7 +67,7 @@ class StatChange(Impact):
 
         :raises NotImplementedError: Always, until the content of the game state is defined
         """
-        # TODO : Implement once GameState holds the character (ex : change state.character.currentStats).
+        # TODO : Implement once GameState holds the character (ex : change state.character.current_stats).
         raise NotImplementedError("StatChange.apply needs the content of GameState to be defined")
 
     def describe(self) -> str:

@@ -7,8 +7,8 @@
 #TODO : Method to use an ally
 #TODO : Enforce inventory_size when an item is added to the inventory (overflow to the storage)
 
-from environment.passives import InventoryBonus, Passive, StatBonus
-from environment.types import PassiveScope, StatName, Stats
+from environment.passives import InventoryBonus, MaxStatBonus, MaxStatPercentBonus, Passive, StatBonus
+from environment.types import STATS_WITH_MAXIMUM, PassiveScope, StatName, Stats
 
 BASE_INVENTORY_SIZE = 4
 """Number of places in the inventory of a character, before any bonus (ex : a backpack)."""
@@ -30,8 +30,13 @@ class Character():
     ``brut_stats`` keeps the stats given at the creation of the character. Changing the :class:`environment.types.Stats`
     object given afterwards doesn't change the character.
 
-    The passive effects of the equipped items (see :mod:`environment.passives`) are never applied to the character :
-    the values that count in the game are computed when needed, from the character's own values and the equipped items.
+    Stamina and Reason also have a maximum (see :data:`environment.types.STATS_WITH_MAXIMUM`). ``max_stats`` holds the
+    character's own maximums, which start at the stats given and can change for good (ex : a spell costing 1 max
+    Stamina). The maximum that counts, passive effects included, is given by :meth:`max_stat`.
+
+    The passive effects of the character's items and statuses (see :mod:`environment.passives`) are never applied to the
+    character : the values that count in the game are computed when needed, from the character's own values and what
+    it has (see :meth:`active_passives`).
     Ex : :meth:`stat` for a stat (used by skill checks), :attr:`inventory_size` for the number of inventory places.
 
     :param stats: Stats of the character at its creation.
@@ -88,6 +93,7 @@ class Character():
                 injuries:list = None, perks:list = None, slots:dict = None, spells:list = None, storage:list = None, inventory:list = None) -> None:
         self.current_stats = Stats(**vars(stats))
         self.brut_stats = Stats(**vars(stats))
+        self.max_stats = {stat: getattr(stats, stat.value) for stat in STATS_WITH_MAXIMUM}
         self.slots = slots if slots is not None else {"A" : None, "B" : None, "C" : None}
         self.bullets = bullets
         self.cigarettes = cigarettes
@@ -159,7 +165,9 @@ class Character():
 
         - those of every equipped item ;
         - those of the items in the inventory whose ``passive_scope`` is :attr:`environment.types.PassiveScope.CARRIED`
-          (ex : a statuette giving +1 KNW just by being carried).
+          (ex : a statuette giving +1 KNW just by being carried) ;
+        - those of every other status of the character : injuries, curses, spells, allies and perks
+          (ex : an injury lowering the maximum Stamina by 10%).
 
         The items in the storage aren't carried, so their passive effects never count.
 
@@ -168,13 +176,12 @@ class Character():
         :type kind: type[:class:`environment.passives.Passive`], optional
 
         :return: The passive effects of that kind : first those of the equipped items (in the order of the slots), then
-            those of the carried items (in the order of the inventory)
+            those of the carried items (in the order of the inventory), then those of the other statuses
         :rtype: list[:class:`environment.passives.Passive`]
         """
-        # TODO : Add the passive effects of the perks and statuses once they can have some.
         carried = [item for item in self.inventory if item.passive_scope == PassiveScope.CARRIED]
-        return [passive for item in self.equipped_items() + carried for passive in item.passives
-                if isinstance(passive, kind)]
+        sources = self.equipped_items() + carried + self.injuries + self.curses + self.spells + self.allies + self.perks
+        return [passive for source in sources for passive in source.passives if isinstance(passive, kind)]
 
     def stat(self, name:StatName) -> int:
         """Returns the value of a stat that counts in the game : the character's own value (``current_stats``) plus the
@@ -192,6 +199,46 @@ class Character():
         own = getattr(self.current_stats, name.value)
         return own + sum(bonus.amount for bonus in self.active_passives(StatBonus) if bonus.stat == name)
 
+    def max_stat(self, name:StatName) -> int:
+        """Returns the maximum of a stat that counts in the game, passive effects included.
+
+        The order of calculation is :
+
+        1. the character's own maximum (``max_stats``) ;
+        2. plus the flat bonuses (:class:`environment.passives.MaxStatBonus`) ;
+        3. then the sum of the percentages (:class:`environment.passives.MaxStatPercentBonus`) applied to that total,
+           rounded down. The result is never below 1.
+
+        Ex : own max STA 10, an item giving -4 max STA, two injuries giving -10% max STA each :
+        (10 - 4) x (100 - 20) / 100 = 4.8, rounded down to 4.
+
+        :param name: The stat whose maximum is read : Stamina or Reason
+        :type name: :class:`environment.types.StatName`
+
+        :return: The maximum of the stat, passive effects included
+        :rtype: int
+
+        :raises NonValidStat: If the stat has no maximum (see :data:`environment.types.STATS_WITH_MAXIMUM`)
+        """
+        # TODO : The order of calculation, the stacking of the percentages (summed, not multiplied), the rounding and
+        #        the floor of 1 aren't documented anywhere : they have to be checked in the game.
+        if name not in STATS_WITH_MAXIMUM:
+            raise NonValidStat(f"{name.value} has no maximum (only {', '.join(sorted(s.value for s in STATS_WITH_MAXIMUM))} do)")
+        flat = self.max_stats[name] + sum(bonus.amount for bonus in self.active_passives(MaxStatBonus) if bonus.stat == name)
+        percent = sum(bonus.percent for bonus in self.active_passives(MaxStatPercentBonus) if bonus.stat == name)
+        return max(1, flat * (100 + percent) // 100)
+
+    def cap_stats_to_max(self) -> None:
+        """Lowers the current Stamina and Reason to their maximum if they are above it.
+
+        It has to be called after anything that can lower a maximum (ex : equipping an item lowering the maximum
+        Stamina) : the current value lost this way doesn't come back if the maximum goes up again.
+        """
+        for name in STATS_WITH_MAXIMUM:
+            maximum = self.max_stat(name)
+            if getattr(self.current_stats, name.value) > maximum:
+                setattr(self.current_stats, name.value, maximum)
+
     @property
     def inventory_size(self) -> int:
         """Number of places in the inventory : :data:`BASE_INVENTORY_SIZE` plus the
@@ -208,7 +255,8 @@ class Character():
 
         The item leaves the inventory. If another item was already equipped in that slot, it goes back to the
         inventory, at the place of the item equipped. The stat bonuses of the items need no change here : they are
-        computed by :meth:`stat` from the items equipped.
+        computed by :meth:`stat` from the items equipped. If the new item lowers a maximum below the current value,
+        the current value is lowered to it (see :meth:`cap_stats_to_max`).
 
         :param item: Item of the inventory to equip
         :type item: :class:`environment.items.Item`
@@ -232,6 +280,8 @@ class Character():
             # The previous item takes the place of the equipped one in the inventory
             self.inventory[inv_index] = previous_item
         self.slots[item.slot] = item
+        # The new item can lower the maximum Stamina or Reason (ex : a mask giving -4 max Stamina)
+        self.cap_stats_to_max()
 
     def send_storage(self,item):
         # TODO : Change or add another Error to be more explicit than "ItemError"
