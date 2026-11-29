@@ -1,17 +1,17 @@
 #TODO : Add tests for the Stats class.
-#TODO : Add tests for the Character class. (Once everything has been checked)
-#TODO : Remove useless setters and getters
-#TODO : Setters needed for bullets (no negative)
-#TODO : Setters needed for cigarettes
 #TODO : Need do distinguish active traits (which are sorted by triggers) from lists of perks/spells/statuses... (Decide how to use that)
 #TODO : Method to add or remove statuses, effects. Etc.
 #TODO : Method to use objects
 #TODO : Method to use an object
 #TODO : Method to discard an ally
 #TODO : Method to use an ally
-#TODO : Add a sizeInventory variable
+#TODO : Enforce inventory_size when an item is added to the inventory (overflow to the storage)
 
-from environment.types import Stats
+from environment.passives import InventoryBonus, Passive, StatBonus
+from environment.types import PassiveScope, StatName, Stats
+
+BASE_INVENTORY_SIZE = 4
+"""Number of places in the inventory of a character, before any bonus (ex : a backpack)."""
 
 
 class NonValidStat(Exception):
@@ -26,179 +26,240 @@ class Character():
     It contains the informations about the player, his stats, and his items, as well as information on his status
     inside the game.
 
-    :param currentStats: Primary and secondary stats of the character.
-    :type currentStats: Instance of the class:`environment.character.Stats`
+    The stats given are copied twice : ``current_stats`` holds the stats as they change during the run, and
+    ``brut_stats`` keeps the stats given at the creation of the character. Changing the :class:`environment.types.Stats`
+    object given afterwards doesn't change the character.
 
-    :param brutStats: Primary and secondary brut stats of the character (given at the Character's Initalisation).
-    :type brutStats: Instance of the class:`environment.character.Stats`
+    The passive effects of the equipped items (see :mod:`environment.passives`) are never applied to the character :
+    the values that count in the game are computed when needed, from the character's own values and the equipped items.
+    Ex : :meth:`stat` for a stat (used by skill checks), :attr:`inventory_size` for the number of inventory places.
 
-    :param slots: Dict representing the equipment slots of the Character. Each slot corresponds to a type of item
-        (A,B,C). Each key correspond to an element of type class:`environment.misc.Item`
-    :type slots: dict
+    :param stats: Stats of the character at its creation.
+    :type stats: :class:`environment.types.Stats`
 
-    :param bullets: Integer count for the bullets possessed by the character. Bullets are consumable items used
-        with firearms.
-    :type bullets: int
+    :param bullets: Number of bullets possessed by the character. Bullets are consumable items used with firearms.
+        Defaults to 0.
+    :type bullets: int, optional
 
-    :param cigarettes: Integer count for the cigarettes count. Cigarettes are consumable items the character can use
-        to gain temporary bonus (which then turns into malus).
-    :type cigarettes: int
+    :param cigarettes: Number of cigarettes possessed by the character. Cigarettes are consumable items the character
+        can use to gain a temporary bonus (which then turns into a malus). Defaults to 0.
+    :type cigarettes: int, optional
 
-    :param allies: List of the allies possessed by the character. These allies can be used in combat or during
-        the game for different buffs/debuffs.
-    :type allies: list in Python 3.13 of instances of the class `environment.misc.Ally`
+    :param in_combat: Indicates if the character is currently in combat. Defaults to False.
+    :type in_combat: bool, optional
 
-    :param curses: List of the curses affecting the character. Curses are mystic debuffs that can most of 
-        the time be removed. The character can receive these in combat or during investigation phases.
-    :type curses: list in Python 3.13 of instances of the class `environment.misc.Curse`
+    :param is_dead: Indicates if the character is dead. Defaults to False.
+    :type is_dead: bool, optional
 
-    :param injuries: List of the injuries the character is suffering from. Injuries are debuffs that the character
-        can receive while in combat or during investigation phases.
-    :type injuries: list in Python 3.13 of instances of the class `environment.misc.Injury`
+    :param allies: Allies possessed by the character. These allies can be used in combat or during the game for
+        different buffs/debuffs. Defaults to a new empty list.
+    :type allies: list[:class:`environment.conditions.Ally`], optional
 
-    :param perks: List of perks possessed by the character. Perks are buffs and/or new skills that can
-        be obtained while leveling up.
-    :type perks: list in Python 3.13 of instances of the class `environment.misc.Perk`
+    :param curses: Curses affecting the character. Curses are mystic debuffs that can most of the time be removed.
+        The character can receive these in combat or during investigation phases. Defaults to a new empty list.
+    :type curses: list[:class:`environment.conditions.Curse`], optional
 
-    :param spells: List of the spells possessed by the character. These spells can be used in 
-        combat or during the game for different buffs/debuffs.
-    :type spells: list in Python 3.13 of instances of the class `environment.misc.Spell`
+    :param injuries: Injuries the character is suffering from. Injuries are debuffs that the character can receive
+        while in combat or during investigation phases. Defaults to a new empty list.
+    :type injuries: list[:class:`environment.conditions.Injury`], optional
 
-    :param inventory: List representing the inventory of the character. The character's inventory contains
-        Items (Weapon, equipment...), some of them can be equipped.
-    :type inventory: list in Python 3.13 of instances of the class:`environment.misc.Item`
+    :param perks: Perks possessed by the character. Perks are buffs and/or new skills that can be obtained while
+        leveling up. Defaults to a new empty list.
+    :type perks: list, optional
 
-    :param storage: List representing the storage of the character. The character's storage contains
-        Items (Weapons, equipments...) some of them can be equiped
-    :type storage: list in Python 3.13 of instances of the class:`environment.misc.Item`
-    """ 
+    :param slots: Equipment slots of the character. Each key is a slot ("A", "B", "C") and its value the item
+        equipped there, or None if the slot is empty. Defaults to three empty slots A, B and C.
+    :type slots: dict[str, :class:`environment.items.Item` | None], optional
 
-    def __init__(self,stats:Stats, bullets:int=0, cigarettes:int=0, inCombat:bool = False, isDead:bool = False, allies:list = None, curses:list = None,
+    :param spells: Spells possessed by the character. These spells can be used in combat or during the game for
+        different buffs/debuffs. Defaults to a new empty list.
+    :type spells: list[:class:`environment.conditions.Spell`], optional
+
+    :param storage: Storage of the character. It contains items (weapons, equipment...) that aren't carried.
+        Defaults to a new empty list.
+    :type storage: list[:class:`environment.items.Item`], optional
+
+    :param inventory: Inventory of the character. It contains the items carried (weapons, equipment...), some of
+        them can be equipped. Defaults to a new empty list.
+    :type inventory: list[:class:`environment.items.Item`], optional
+    """
+
+    def __init__(self,stats:Stats, bullets:int=0, cigarettes:int=0, in_combat:bool = False, is_dead:bool = False, allies:list = None, curses:list = None,
                 injuries:list = None, perks:list = None, slots:dict = None, spells:list = None, storage:list = None, inventory:list = None) -> None:
-        self.currentStats = stats
-        self.brutStats = Stats(**vars(stats))
-        self.slots = {"A" : None, "B" : None, "C" : None}
+        self.current_stats = Stats(**vars(stats))
+        self.brut_stats = Stats(**vars(stats))
+        self.slots = slots if slots is not None else {"A" : None, "B" : None, "C" : None}
         self.bullets = bullets
         self.cigarettes = cigarettes
-        self.spells = []
-        self.allies = []
-        self.curses = []
-        self.injuries = []
-        self.perks = []
-        self.spells = []
-        self.inventory = []
-        self.inCombat = inCombat
-        self.isDead = isDead
-        self.storage = []
+        self.allies = allies if allies is not None else []
+        self.curses = curses if curses is not None else []
+        self.injuries = injuries if injuries is not None else []
+        self.perks = perks if perks is not None else []
+        self.spells = spells if spells is not None else []
+        self.inventory = inventory if inventory is not None else []
+        self.storage = storage if storage is not None else []
+        self.in_combat = in_combat
+        self.is_dead = is_dead
 
-    def setBullets(self, n:int) -> None:
-        """Sets the new current number of bullets of the character.
+    @property
+    def bullets(self) -> int:
+        """Number of bullets possessed by the character. Every new value is checked before being stored.
 
-        :param n: Number of bullets
-        :type n: int
+        :raises ValueError: If the new number of bullets is negative
+        :rtype: int
         """
-        self.bullets = n
+        return self._bullets
 
-    def setCigarette(self,n:int) -> None:
-        """Sets the new current number of cigarettes of the character.
+    @bullets.setter
+    def bullets(self, n:int) -> None:
+        if n < 0:
+            raise ValueError(f"Character error : the number of bullets can't be negative, not {n}")
+        self._bullets = n
 
-        :param n: Number of cigarettes
-        :type n: int
+    @property
+    def cigarettes(self) -> int:
+        """Number of cigarettes possessed by the character. Every new value is checked before being stored.
+
+        :raises ValueError: If the new number of cigarettes is negative
+        :rtype: int
         """
-        self.cigarettes = n
-    
-    def setDeathStatus(self, val):
-        """Sets the death status of the character.
+        return self._cigarettes
 
-        :param val: boolean representing the current death status of the player
-        :type val: bool
-        """
-        self.isDead = val
-    
-    def setCombatStatus(self, val):
-        """Sets the combat status of the character.
+    @cigarettes.setter
+    def cigarettes(self, n:int) -> None:
+        if n < 0:
+            raise ValueError(f"Character error : the number of cigarettes can't be negative, not {n}")
+        self._cigarettes = n
 
-        :param val: boolean representing the current combat status of the player
-        :type val: bool
-        """
-        self.setCombatStatus = val
-    
-    def isEmptySlot(self, slot):
+    def is_empty_slot(self, slot):
         """Checks if a specific slot of the character is empty.
 
         :param slot: char indicating the slot that has to be checked (ex : "A", "B", "C")
         :type slot: str
 
-        :return: A boolean indicating if the character is equipped with an item at the specific slot `slot`
+        :return: True if no item is equipped in the slot ``slot``, False otherwise
         :rtype: bool
-        """
-        return self.slot[slot] == None
-    
-    def equip(self, item):
-        """Equip an item to the character according to the item's slot.
 
-        :param item: Instance of the :class:`environment.misc.Item` that needs to be equipped to the character
-        :type slot: :class:`environment.misc.Item`
+        :raises ItemError: If ``slot`` isn't one of the character's slots
+        """
+        if slot not in self.slots:
+            raise ItemError(f"The character has no slot \"{slot}\" (slots : {', '.join(self.slots)})")
+        return self.slots[slot] is None
+
+    def equipped_items(self) -> list:
+        """Returns the items currently equipped, in the order of the slots (empty slots are skipped).
+
+        :return: The equipped items
+        :rtype: list[:class:`environment.items.Item`]
+        """
+        return [item for item in self.slots.values() if item is not None]
+
+    def active_passives(self, kind:type[Passive] = Passive) -> list[Passive]:
+        """Returns the passive effects that currently count for the character :
+
+        - those of every equipped item ;
+        - those of the items in the inventory whose ``passive_scope`` is :attr:`environment.types.PassiveScope.CARRIED`
+          (ex : a statuette giving +1 KNW just by being carried).
+
+        The items in the storage aren't carried, so their passive effects never count.
+
+        :param kind: Kind of passive effect to keep (ex : :class:`environment.passives.StatBonus`). Defaults to
+            :class:`environment.passives.Passive`, which keeps every kind.
+        :type kind: type[:class:`environment.passives.Passive`], optional
+
+        :return: The passive effects of that kind : first those of the equipped items (in the order of the slots), then
+            those of the carried items (in the order of the inventory)
+        :rtype: list[:class:`environment.passives.Passive`]
+        """
+        # TODO : Add the passive effects of the perks and statuses once they can have some.
+        carried = [item for item in self.inventory if item.passive_scope == PassiveScope.CARRIED]
+        return [passive for item in self.equipped_items() + carried for passive in item.passives
+                if isinstance(passive, kind)]
+
+    def stat(self, name:StatName) -> int:
+        """Returns the value of a stat that counts in the game : the character's own value (``current_stats``) plus the
+        :class:`environment.passives.StatBonus` of every equipped item.
+
+        The value is computed at each call and never stored, so equipping or unequipping an item changes it directly,
+        with nothing to undo. Ex : with STR 7 and an equipped item giving +1 STR, ``stat(StatName.STR)`` returns 8.
+
+        :param name: The stat to read
+        :type name: :class:`environment.types.StatName`
+
+        :return: The value of the stat, bonuses included
+        :rtype: int
+        """
+        own = getattr(self.current_stats, name.value)
+        return own + sum(bonus.amount for bonus in self.active_passives(StatBonus) if bonus.stat == name)
+
+    @property
+    def inventory_size(self) -> int:
+        """Number of places in the inventory : :data:`BASE_INVENTORY_SIZE` plus the
+        :class:`environment.passives.InventoryBonus` of every equipped item (ex : a backpack).
+
+        It is computed at each read, like :meth:`stat`.
+
+        :rtype: int
+        """
+        return BASE_INVENTORY_SIZE + sum(bonus.places for bonus in self.active_passives(InventoryBonus))
+
+    def equip(self, item):
+        """Equips an item of the inventory in its slot (see :attr:`environment.items.Item.slot`).
+
+        The item leaves the inventory. If another item was already equipped in that slot, it goes back to the
+        inventory, at the place of the item equipped. The stat bonuses of the items need no change here : they are
+        computed by :meth:`stat` from the items equipped.
+
+        :param item: Item of the inventory to equip
+        :type item: :class:`environment.items.Item`
+
+        :raises ItemError: If the item can't be equipped, if its slot isn't one of the character's slots, or if the
+            item isn't in the inventory
         """
         # TODO : If inventory size is added, it needs to be modified here
-        # TODO : Add a addInventory method and modify equip to add to the charcter's inventory
-        if (not item.isEquippable() or item.getSlot() == None):
-            raise ItemError
-        item_slot = item.getSlot()
-        if not self.isEmptySlot(item_slot):
-            equipped_item = self.slots[item_slot]
-            equipped_item.applyEffect(self)
-            equipped_item.setEquipStatus = False
-            inv_index = item.getPosition()
-            self.inventory[inv_index] = equipped_item
-            self.slots[item_slot] = item
-            item.applyEffect(self)
-            item.setEquipStatus(True)
-        else:
-            inv_index = item.getPosition()
+        if not item.is_equippable:
+            raise ItemError(f"\"{item.name}\" can't be equipped")
+        if item.slot not in self.slots:
+            raise ItemError(f"\"{item.name}\" goes in the slot \"{item.slot}\", which the character doesn't have")
+        if item not in self.inventory:
+            raise ItemError(f"\"{item.name}\" isn't in the inventory")
+
+        inv_index = self.inventory.index(item)
+        previous_item = self.slots[item.slot]
+        if previous_item is None:
             self.inventory.pop(inv_index)
-            self.inventory[inv_index] = equipped_item
-            self.slots[item_slot] = item
-            item.applyEffect(self)
-            item.setEquipStatus(True)
+        else:
+            # The previous item takes the place of the equipped one in the inventory
+            self.inventory[inv_index] = previous_item
+        self.slots[item.slot] = item
 
-    def sendStorage(self,item):
-        # TODO: Change logic default. The Item stores its position in the inventory, but it shouldn't, the inventory should manage this
+    def send_storage(self,item):
         # TODO : Change or add another Error to be more explicit than "ItemError"
-        """Send an item from the character's inventory to its storage
+        """Sends an item from the character's inventory to its storage.
 
-        :param item: Instance of the :class:`environment.misc.Item` that is in the inventory and has to be sent to the storage
-        :type slot: :class:`environment.misc.Item`
+        :param item: Item of the inventory to send to the storage
+        :type item: :class:`environment.items.Item`
 
-        :raises ItemError: Raises an ItemError if the item isn't located in the inventory.
+        :raises ItemError: If the item isn't in the inventory
         """
-        inv_index = item.getPosition()
-
-        if inv_index == None :
-            raise ItemError("L'item ne semble pas exister dans l'endroit où il est cherché. (Inventaire du joueur)")
-        
-        self.inventory.pop(inv_index)
+        if item not in self.inventory:
+            raise ItemError(f"\"{item.name}\" isn't in the inventory")
+        self.inventory.remove(item)
         self.storage.append(item)
-        item.setPosition(len(self.storage) - 1)
-        return
-    
-    def transferToInventory(self, item):
-        """Send an item from the character's storage to its inventory
 
-        :param item: Instance of the :class:`environment.misc.Item` that is in the storage and has to be sent to the inventory
-        :type slot: :class:`environment.misc.Item`
+    def transfer_to_inventory(self, item):
+        """Sends an item from the character's storage to its inventory.
 
-        :raises ItemError: Raises an ItemError if the item isn't located in the storage.
+        :param item: Item of the storage to send to the inventory
+        :type item: :class:`environment.items.Item`
+
+        :raises ItemError: If the item isn't in the storage
         """
-        inv_index = item.getPosition()
-        if inv_index == None :
-            raise ItemError("L'item ne semble pas exister dans l'endroit où il est cherché.")
-        
-        self.storage.pop(inv_index)
+        if item not in self.storage:
+            raise ItemError(f"\"{item.name}\" isn't in the storage")
+        self.storage.remove(item)
         self.inventory.append(item)
-        item.setPosition(len(self.inventory) - 1)
 
 if __name__ == "__main__" :
     stats = Stats(7,8,5,9,6,3,4,21)
     test = Character(stats)
-    Stats()
