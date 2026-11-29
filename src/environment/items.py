@@ -79,7 +79,8 @@ class Item(Usable):
                  passives:list[Passive]|None = None, passive_scope:PassiveScope = PassiveScope.EQUIPPED):
 
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
-                         discardable=discardable, use_condition=use_condition, use_effect=use_effect)
+                         discardable=discardable, use_condition=use_condition, use_effect=use_effect,
+                         passives=passives)
         
         self.sell_price = sell_price
         self.throw_damage = throw_damage
@@ -87,7 +88,6 @@ class Item(Usable):
         self.usable = usable
         self.usable_combat = usable_combat
         self.slot = slot
-        self.passives = passives if passives is not None else []
         self.passive_scope = passive_scope
 
     @property
@@ -154,7 +154,8 @@ class Weapon(Item):
     :param handed: Number of hands needed to hold the weapon.
     :type handed: int
 
-    :param hit_chance: Chance for the weapon to hit its target.
+    :param hit_chance: Base chance for the weapon to hit its target, in percent (ex : 70 means 70%). In combat, the hit
+        chance of a weak or strong attack is ``hit_chance`` + 10% per level of the character - the power of the enemy.
     :type hit_chance: int
 
     :param speed: Cost of one attack with the weapon on the combat timeline. During a turn, the player has a timeline

@@ -22,6 +22,7 @@ which both take the game state as their only argument.
 """
 from dataclasses import dataclass
 
+from environment.passives import Passive
 from environment.types import Condition, Effect, Trigger
 
 class ConditionsUnmet(Exception):
@@ -157,11 +158,18 @@ class Status(Triggerable):
 
     :param discardable: Indicates if the status can be discarded at all. Defaults to True.
     :type discardable: bool, optional
+
+    :param passives: Passive effects of the status, which count for the character for as long as it has the status
+        (see :mod:`environment.passives`, ex : an injury lowering the maximum Stamina by 10%). For an item, they count
+        only while it is equipped or carried (see :attr:`environment.items.Item.passive_scope`). Defaults to a new
+        empty list.
+    :type passives: list[:class:`environment.passives.Passive`], optional
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
-                 discard_effect:Effect|None = None, discardable:bool = True) -> None:
+                 discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None) -> None:
         super().__init__(rules, discard_condition, discard_effect, discardable)
         self.name = name
+        self.passives = passives if passives is not None else []
 
 class Usable(Status):
     """
@@ -180,9 +188,10 @@ class Usable(Status):
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, discardable:bool = True,
-                 use_condition:Condition|None = None, use_effect:Effect|None = None) -> None:
-        
-        super().__init__(name, rules, discard_condition, discard_effect, discardable)
+                 use_condition:Condition|None = None, use_effect:Effect|None = None,
+                 passives:list[Passive]|None = None) -> None:
+
+        super().__init__(name, rules, discard_condition, discard_effect, discardable, passives)
         
         self.use_condition = use_condition
         self.use_effect = use_effect

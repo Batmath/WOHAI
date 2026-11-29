@@ -1,3 +1,4 @@
+from environment.passives import Passive
 from environment.status import Rule, Status, Usable
 from environment.types import Condition, Effect
 
@@ -27,11 +28,15 @@ class Injury(Status):
 
     :param discardable: Indicates if the injury can be removed at all. Defaults to True.
     :type discardable: bool, optional
+
+    :param passives: Passive effects of the injury, which count for as long as the character has it
+        (see :mod:`environment.passives`). Defaults to a new empty list.
+    :type passives: list[:class:`environment.passives.Passive`], optional
     """
     def __init__(self, severity:int, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
-                 discard_effect:Effect|None = None, discardable:bool = True):
+                 discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
-                         discardable=discardable)
+                         discardable=discardable, passives=passives)
         self.severity = severity
 
 class Curse(Status):
@@ -56,11 +61,15 @@ class Curse(Status):
 
     :param discardable: Indicates if the curse can be removed at all. Defaults to True.
     :type discardable: bool, optional
+
+    :param passives: Passive effects of the curse, which count for as long as the character has it
+        (see :mod:`environment.passives`). Defaults to a new empty list.
+    :type passives: list[:class:`environment.passives.Passive`], optional
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
-                 discard_effect:Effect|None = None, discardable:bool = True):
+                 discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
-                         discardable=discardable)
+                         discardable=discardable, passives=passives)
 
 class Spell(Usable):
     """
@@ -93,12 +102,17 @@ class Spell(Usable):
 
     :param discardable: Indicates if the spell can be forgotten at all. Defaults to True.
     :type discardable: bool, optional
+
+    :param passives: Passive effects of the spell, which count for as long as the character knows it
+        (see :mod:`environment.passives`). Defaults to a new empty list.
+    :type passives: list[:class:`environment.passives.Passive`], optional
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, use_condition:Condition|None = None, use_effect:Effect|None = None,
-                 reason_cost:int=0, discardable:bool = True):
+                 reason_cost:int=0, discardable:bool = True, passives:list[Passive]|None = None):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
-                         discardable=discardable, use_condition=use_condition, use_effect=use_effect)
+                         discardable=discardable, use_condition=use_condition, use_effect=use_effect,
+                         passives=passives)
         self.reason_cost = reason_cost
 
 class Ally(Usable):
@@ -129,12 +143,17 @@ class Ally(Usable):
 
     :param discardable: Indicates if the ally can be dismissed at all. Defaults to True.
     :type discardable: bool, optional
+
+    :param passives: Passive effects of the ally, which count for as long as the ally is with the character
+        (see :mod:`environment.passives`). Defaults to a new empty list.
+    :type passives: list[:class:`environment.passives.Passive`], optional
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, use_condition:Condition|None = None, use_effect:Effect|None = None,
-                 discardable:bool = True):
+                 discardable:bool = True, passives:list[Passive]|None = None):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
-                         discardable=discardable, use_condition=use_condition, use_effect=use_effect)
+                         discardable=discardable, use_condition=use_condition, use_effect=use_effect,
+                         passives=passives)
 
 class God():
     """

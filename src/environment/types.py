@@ -54,7 +54,22 @@ class Trigger(Enum):
     END_TURN = "end-turn"
     ON_INVESTIGATION = "on-investigation"
 
-WEAPON_STATS = frozenset({StatName.STR, StatName.DEX, StatName.PER, StatName.KNW, StatName.CHA})
+class PassiveScope(Enum):
+    """
+    Enumeration of where an item has to be for its passive effects (see :mod:`environment.passives`) to count.
+
+    It is used by :class:`environment.items.Item`, and read by :meth:`environment.character.Character.active_passives`.
+
+    Members :
+
+    - ``EQUIPPED`` : the passive effects count only while the item is equipped in one of the character's slots
+      (ex : a flashlight giving +1 PER).
+    - ``CARRIED`` : the passive effects count while the item is carried, i.e. in the inventory or equipped
+      (ex : a statuette giving +1 KNW just by being in the inventory). An item in the storage isn't carried.
+    """
+    EQUIPPED = "equipped"
+    CARRIED = "carried"
+
 """Stats a weapon's damage can depend on (Strength, Dexterity, Perception, Knowledge and Charisma)."""
 
 @dataclass
