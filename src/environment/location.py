@@ -4,8 +4,14 @@ import random
 
 class Location():
 
-    def __init__(self, events:list[event.Event]|None = None, ennemies:list[Enemy]|None = None):
+    def __init__(self, events:list[event.Event]|None = None, ennemies:list[Enemy]|None = None,
+                 actions:list[event.Choice]|None = None, investigable:bool = True):
         """Constructor method
+
+        A location can hold both a pool of events (drawn when the location is investigated) and a list of
+        fixed actions the player can pick directly (ex : resting at home, entering a special area).
+        Ex : home is a location with ``investigable=False`` and only actions, a regular location has events
+        and possibly some actions on top.
 
         :param events: Events that can happen at this location. Defaults to a new empty list.
         :type events: list[:class:`environment.event.Event`] | None, optional
@@ -13,15 +19,33 @@ class Location():
         :param ennemies: Enemies that can be met at this location. Defaults to a new empty list.
         :type ennemies: list[:class:`environment.enemies.Enemy`] | None, optional
 
-        :raises TypeError: If ``events`` or ``ennemies`` is neither a list nor None
+        :param actions: Actions the player can pick at this location. Each action can have a cost and a condition
+            (see :class:`environment.event.Choice`). Defaults to a new empty list.
+        :type actions: list[:class:`environment.event.Choice`] | None, optional
+
+        :param investigable: Indicates if the location can be investigated (i.e. if events can be drawn there).
+            Defaults to True.
+        :type investigable: bool, optional
+
+        :raises TypeError: If ``events``, ``ennemies`` or ``actions`` is neither a list nor None
         """
-        if events is not None and not isinstance(events, list):
-            raise TypeError(f"Location error : events must be a list or None, not {type(events).__name__}")
-        if ennemies is not None and not isinstance(ennemies, list):
-            raise TypeError(f"Location error : ennemies must be a list or None, not {type(ennemies).__name__}")
+        for arg_name, value in (("events", events), ("ennemies", ennemies), ("actions", actions)):
+            if value is not None and not isinstance(value, list):
+                raise TypeError(f"Location error : {arg_name} must be a list or None, not {type(value).__name__}")
         self.events = events if events is not None else []
         self.ennemies = ennemies if ennemies is not None else []
+        self.actions = actions if actions is not None else []
+        self.investigable = investigable
         self.accessibleEvents = []
+
+    def available_actions(self, state) -> list[event.Choice]:
+        """Returns the actions of the location that the player can currently pick.
+
+        :param state: The current game state, given to each action's condition
+        :return: The actions whose condition is met (or that have no condition)
+        :rtype: list[:class:`environment.event.Choice`]
+        """
+        return [action for action in self.actions if action.is_available(state)]
         
     def getEvents(self):
         """Returns the list of events that are attached to the location.
@@ -66,41 +90,15 @@ class Location():
                 res.append(event)
         self.accessibleEvents = res
 
-class SpecialLocation(Location):
-    def __init__(self, choices):
-        super().__init__()
-        self.choices = choices
-    
-    def getChoices(self):
-        """Returns the list of the choices available to the player at the location.
-
-        :return: The choices of the location
-        :rtype: list
-        """
-        return self.choices
-    
-    def getChoice(self, i):
-        """Returns the choice at index ``i``.
-
-        :param i: Index of the selected choice
-        :type i: int
-
-        :return: The choice at index ``i``
-        :raises IndexError: If ``i`` isn't a valid index of the list of choices
-        """
-        if i > len(self.choices):
-            raise IndexError("Le choix sélectionné n'existe pas")
-        else:
-            return self.choices[i]
-    
 class ShopLocation(Location):
 
-    def __init__(self, availableItems, seed, discountItems):
+    def __init__(self, availableItems, seed, discountItems, n_items):
         super().__init__()
         self.availableItems = availableItems
         self.seed = seed
         self.discountItems = discountItems
-        self.purchasableItems = self.pickItems()
+        self.n_items = n_items
+        self.purchasableItems = self.pickItems(self.n_items)
         
     def pickItems(self, n, yakuzaCard = False, discount = False):
         """Picks a random list of items for the shop, taking into account the presence of discount items,
