@@ -1,9 +1,7 @@
-from typing import Callable
+from environment.status import Rule, Usable
+from environment.types import WEAPON_STATS, Condition, Effect, StatName
 
-from environment.status import Status
-from environment.types import WEAPON_STATS, StatName
-
-class Item(Status):
+class Item(Usable):
     """
     This is a conceptual class representation of an item the character can own in the game World of Horror.
     It is stored in the character's inventory or storage, and can be equipped, used, thrown or sold
@@ -14,26 +12,27 @@ class Item(Status):
     unapplied when it is unequipped. If other effects are applied when the item is discarded, they are stored in
     ``discard_effect`` (in addition to the effect modifiers).
 
+    The item reacts to the moments of the game (ex : on-hit, end-turn) through its rules : see
+    :class:`environment.status.Triggerable` and :meth:`environment.status.Triggerable.react_to`.
+
     :param name: Name of the item.
     :type name: str
 
-    :param effect: Effect applied when the item is equipped. Defaults to None.
-    :type effect: Callable, optional
-
-    :param effect_condition: Condition that has to be met for ``effect`` to be applied. Defaults to None.
-    :type effect_condition: Callable, optional
+    :param rules: Rules of the item, each one giving a moment of the game, a condition and an effect
+        (see :class:`environment.status.Rule`). Defaults to a new empty list.
+    :type rules: list[:class:`environment.status.Rule`], optional
 
     :param discard_condition: Condition that has to be met for the item to be discarded. Defaults to None.
-    :type discard_condition: Callable, optional
+    :type discard_condition: :data:`environment.types.Condition`, optional
 
     :param discard_effect: Effect applied when the item is discarded. Defaults to None.
-    :type discard_effect: Callable, optional
+    :type discard_effect: :data:`environment.types.Effect`, optional
 
     :param use_condition: Condition that has to be met for the item to be used. Defaults to None.
-    :type use_condition: Callable, optional
+    :type use_condition: :data:`environment.types.Condition`, optional
 
     :param use_effect: Effect applied when the item is used. Defaults to None.
-    :type use_effect: Callable, optional
+    :type use_effect: :data:`environment.types.Effect`, optional
 
     :param sell_price: Selling price of the item. ``None`` if the item cannot be sold. It can be modified
         during the game (see :attr:`sell_price`). Defaults to None.
@@ -55,20 +54,18 @@ class Item(Status):
         equipped. Defaults to None.
     :type slot: str, optional
 
-    :param trigger: Event that triggers the item's effect. Defaults to None.
-    :type trigger: str, optional
+    :param discardable: Indicates if the item can be discarded at all (ex : a cursed item). Defaults to True.
+    :type discardable: bool, optional
 
     :raises ValueError: If ``sell_price`` is less than 0
     """
 
-    def __init__(self, name, effect:Callable|None = None, effect_condition:Callable|None = None, discard_condition:Callable|None = None, 
-                 discard_effect:Callable|None = None, use_condition:Callable|None = None, use_effect:Callable|None = None,
+    def __init__(self, name, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
+                 discard_effect:Effect|None = None, use_condition:Condition|None = None, use_effect:Effect|None = None,
                  sell_price:int|None = None, throw_damage:int|None = None, traits:list[str]|None = None, usable:bool = False,
-                 usable_combat:bool = False, slot:str|None = None, trigger:str = None):
-        super().__init__(name, trigger, effect=effect, effect_condition=effect_condition,
-                         discard_condition=discard_condition, discard_effect=discard_effect)
-        self.use_condition = use_condition
-        self.use_effect = use_effect
+                 usable_combat:bool = False, slot:str|None = None, discardable:bool = True):
+        super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
+                         discardable=discardable, use_condition=use_condition, use_effect=use_effect)
         self.sell_price = sell_price
         self.throw_damage = throw_damage
         self.traits = traits if traits is not None else []
@@ -164,13 +161,21 @@ class Weapon(Item):
 
     :param fast_equip: Indicates if the weapon can be equipped quickly. Defaults to False.
     :type fast_equip: bool, optional
+
+    :param discardable: Indicates if the weapon can be discarded at all. Defaults to True.
+    :type discardable: bool, optional
     """
-    def __init__(self,  name, melee_damage:int,  damage_type:str, melee_damage_stat:StatName, handed:int, hit_chance:int, speed:int, effect:Callable|None = None,
-                 effect_condition:Callable|None = None, discard_condition:Callable|None = None, discard_effect:Callable|None = None,
-                 use_condition:Callable|None = None, use_effect:Callable|None = None, traits:list[str]|None = None,
-                 firing_damage:int|None = None, firing_damage_stat:StatName|None = None, sell_price:int|None = None, throw_damage:int|None = 0, 
-                 usable:bool = False, usable_combat:bool = False, slot:str|None = "A", trigger:str = None, fast_equip:bool = False):
-        super().__init__(name, effect, effect_condition, discard_condition, discard_effect, use_condition, use_effect, sell_price, throw_damage, traits, usable, usable_combat, slot, trigger)
+    def __init__(self,  name, melee_damage:int,  damage_type:str, melee_damage_stat:StatName, handed:int, hit_chance:int, speed:int,
+                 rules:list[Rule]|None = None, discard_condition:Condition|None = None, discard_effect:Effect|None = None,
+                 use_condition:Condition|None = None, use_effect:Effect|None = None, traits:list[str]|None = None,
+                 firing_damage:int|None = None, firing_damage_stat:StatName|None = None, sell_price:int|None = None, throw_damage:int|None = 0,
+                 usable:bool = False, usable_combat:bool = False, slot:str|None = "A", fast_equip:bool = False,
+                 discardable:bool = True):
+
+        super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
+                         use_condition=use_condition, use_effect=use_effect, sell_price=sell_price,
+                         throw_damage=throw_damage, traits=traits, usable=usable, usable_combat=usable_combat,
+                         slot=slot, discardable=discardable)
         if firing_damage_stat is not None and firing_damage_stat not in WEAPON_STATS:
             raise ValueError(f"Weapon error : {firing_damage_stat} cannot be a firing damage stat "
                              f"(allowed : {', '.join(sorted(s.value for s in WEAPON_STATS))})")

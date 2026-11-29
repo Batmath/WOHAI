@@ -1,5 +1,17 @@
 from dataclasses import dataclass
 from enum import Enum
+from typing import TYPE_CHECKING, Callable
+
+if TYPE_CHECKING:
+    # Only read by type checkers (mypy, IDE), never imported when the game runs avoiding the import loop
+    # status -> gamestate -> character -> items -> status.
+    from environment.gamestate import GameState
+
+Effect = Callable[["GameState"], None]
+"""Type of an effect : a function that takes the current game state and modifies it."""
+
+Condition = Callable[["GameState"], bool]
+"""Type of a condition : a function that takes the current game state and returns True if the condition is met."""
 
 class StatName(Enum):
     """
@@ -25,6 +37,22 @@ class StatName(Enum):
     STA = "STA"
     LCK = "LCK"
     DOOM = "DOOM"
+
+class Trigger(Enum):
+    """
+    Enumeration of the moments of the game that can trigger an effect.
+
+    Use it instead of a raw string (e.g. ``Trigger.ON_HIT`` rather than ``"on-hit"``), so that a typo raises
+    an error immediately instead of silently creating a trigger that never fires. It is used by
+    :class:`environment.status.Rule` to indicate when its effect is applied, and as the key of the rules of a
+    :class:`environment.status.Triggerable` (see :meth:`environment.status.Triggerable.react_to`).
+
+    Members : ``ON_HIT``, ``ON_DAMAGE``, ``END_TURN`` and ``ON_INVESTIGATION``.
+    """
+    ON_HIT = "on-hit"
+    ON_DAMAGE = "on-damage"
+    END_TURN = "end-turn"
+    ON_INVESTIGATION = "on-investigation"
 
 WEAPON_STATS = frozenset({StatName.STR, StatName.DEX, StatName.PER, StatName.KNW, StatName.CHA})
 """Stats a weapon's damage can depend on (Strength, Dexterity, Perception, Knowledge and Charisma)."""
