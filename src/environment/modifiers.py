@@ -1,12 +1,12 @@
 """
-Impacts : the changes a consequence (or a cost) applies to the game.
+Impacts : the changes a scene (or a cost) applies to the game.
 
 An impact is a plain description of a change (ex : "+2 STR", "lose this curse"), not a function. Unlike an
 :data:`environment.types.Effect`, it can be read : displayed to the player, observed by the AI agent, compared in
 tests, or written in a data file.
 
 Every impact follows the same interface, :class:`Impact` : it can describe itself (:meth:`Impact.describe`) and apply
-itself to the game state (:meth:`Impact.apply`). The code using impacts (ex : :class:`environment.event.Consequence`)
+itself to the game state (:meth:`Impact.apply`). The code using impacts (ex : :class:`environment.event.Scene`)
 only calls these two methods, without checking which kind of impact it has. Adding a new kind of impact (money, Doom,
 start a combat...) only means writing a new subclass of :class:`Impact` with these two methods.
 """

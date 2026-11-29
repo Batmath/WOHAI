@@ -64,8 +64,10 @@ class Item(Usable):
                  discard_effect:Effect|None = None, use_condition:Condition|None = None, use_effect:Effect|None = None,
                  sell_price:int|None = None, throw_damage:int|None = None, traits:list[str]|None = None, usable:bool = False,
                  usable_combat:bool = False, slot:str|None = None, discardable:bool = True):
+        
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, use_condition=use_condition, use_effect=use_effect)
+        
         self.sell_price = sell_price
         self.throw_damage = throw_damage
         self.traits = traits if traits is not None else []
@@ -176,9 +178,11 @@ class Weapon(Item):
                          use_condition=use_condition, use_effect=use_effect, sell_price=sell_price,
                          throw_damage=throw_damage, traits=traits, usable=usable, usable_combat=usable_combat,
                          slot=slot, discardable=discardable)
+        
         if firing_damage_stat is not None and firing_damage_stat not in WEAPON_STATS:
             raise ValueError(f"Weapon error : {firing_damage_stat} cannot be a firing damage stat "
                              f"(allowed : {', '.join(sorted(s.value for s in WEAPON_STATS))})")
+        
         self.damage_type = damage_type
         self.melee_damage_stat = melee_damage_stat
         self.melee_damage = melee_damage

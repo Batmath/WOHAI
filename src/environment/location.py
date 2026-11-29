@@ -25,18 +25,27 @@ class Location():
         Defaults to True.
     :type investigable: bool, optional
 
+    :param check_modifier: Amount added to the 1d12 roll of every skill check made during an event at this location.
+        Dangerous locations add +1 or +2, which makes their checks harder (see
+        :func:`environment.event.skill_check_passes`). Defaults to 0.
+    :type check_modifier: int, optional
+
     :raises TypeError: If ``events``, ``ennemies`` or ``actions`` is neither a list nor None
+    :raises ValueError: If ``check_modifier`` is negative
     """
 
     def __init__(self, events:list[event.Event]|None = None, ennemies:list[Enemy]|None = None,
-                 actions:list[event.Choice]|None = None, investigable:bool = True):
+                 actions:list[event.Choice]|None = None, investigable:bool = True, check_modifier:int = 0):
         for arg_name, value in (("events", events), ("ennemies", ennemies), ("actions", actions)):
             if value is not None and not isinstance(value, list):
                 raise TypeError(f"Location error : {arg_name} must be a list or None, not {type(value).__name__}")
+        if check_modifier < 0:
+            raise ValueError(f"Location error : check_modifier can't be negative, ( current value : {check_modifier})")
         self.events = events if events is not None else []
         self.ennemies = ennemies if ennemies is not None else []
         self.actions = actions if actions is not None else []
         self.investigable = investigable
+        self.check_modifier = check_modifier
         self.accessibleEvents = []
 
     def available_actions(self, state) -> list[event.Choice]:
