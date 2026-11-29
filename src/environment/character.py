@@ -23,7 +23,7 @@ class ItemError(Exception):
 class Character():
     """
     This is a conceptual class representation of the player's entity inside of a run in the game World of Horror.
-        It contains the informations about the player, his stats, and his items, as well as information on his status
+    It contains the informations about the player, his stats, and his items, as well as information on his status
     inside the game.
 
     :param currentStats: Primary and secondary stats of the character.
@@ -75,8 +75,6 @@ class Character():
 
     def __init__(self,stats:Stats, bullets:int=0, cigarettes:int=0, inCombat:bool = False, isDead:bool = False, allies:list = None, curses:list = None,
                 injuries:list = None, perks:list = None, slots:dict = None, spells:list = None, storage:list = None, inventory:list = None) -> None:
-        """Constructor method 
-        """ 
         self.currentStats = stats
         self.brutStats = Stats(**vars(stats))
         self.slots = {"A" : None, "B" : None, "C" : None}

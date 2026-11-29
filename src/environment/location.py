@@ -3,32 +3,33 @@ from environment.enemies import Enemy
 import random
 
 class Location():
+    """
+    A place of the game the player can go to.
+
+    A location can hold both a pool of events (drawn when the location is investigated) and a list of
+    fixed actions the player can pick directly (ex : resting at home, entering a special area).
+    Ex : home is a location with ``investigable=False`` and only actions, a regular location has events
+    and possibly some actions on top.
+
+    :param events: Events that can happen at this location. Defaults to a new empty list.
+    :type events: list[:class:`environment.event.Event`] | None, optional
+
+    :param ennemies: Enemies that can be met at this location. Defaults to a new empty list.
+    :type ennemies: list[:class:`environment.enemies.Enemy`] | None, optional
+
+    :param actions: Actions the player can pick at this location. Each action can have a cost and a condition
+        (see :class:`environment.event.Choice`). Defaults to a new empty list.
+    :type actions: list[:class:`environment.event.Choice`] | None, optional
+
+    :param investigable: Indicates if the location can be investigated (i.e. if events can be drawn there).
+        Defaults to True.
+    :type investigable: bool, optional
+
+    :raises TypeError: If ``events``, ``ennemies`` or ``actions`` is neither a list nor None
+    """
 
     def __init__(self, events:list[event.Event]|None = None, ennemies:list[Enemy]|None = None,
                  actions:list[event.Choice]|None = None, investigable:bool = True):
-        """Constructor method
-
-        A location can hold both a pool of events (drawn when the location is investigated) and a list of
-        fixed actions the player can pick directly (ex : resting at home, entering a special area).
-        Ex : home is a location with ``investigable=False`` and only actions, a regular location has events
-        and possibly some actions on top.
-
-        :param events: Events that can happen at this location. Defaults to a new empty list.
-        :type events: list[:class:`environment.event.Event`] | None, optional
-
-        :param ennemies: Enemies that can be met at this location. Defaults to a new empty list.
-        :type ennemies: list[:class:`environment.enemies.Enemy`] | None, optional
-
-        :param actions: Actions the player can pick at this location. Each action can have a cost and a condition
-            (see :class:`environment.event.Choice`). Defaults to a new empty list.
-        :type actions: list[:class:`environment.event.Choice`] | None, optional
-
-        :param investigable: Indicates if the location can be investigated (i.e. if events can be drawn there).
-            Defaults to True.
-        :type investigable: bool, optional
-
-        :raises TypeError: If ``events``, ``ennemies`` or ``actions`` is neither a list nor None
-        """
         for arg_name, value in (("events", events), ("ennemies", ennemies), ("actions", actions)):
             if value is not None and not isinstance(value, list):
                 raise TypeError(f"Location error : {arg_name} must be a list or None, not {type(value).__name__}")
