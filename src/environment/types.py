@@ -47,12 +47,15 @@ class Trigger(Enum):
     :class:`environment.status.Rule` to indicate when its effect is applied, and as the key of the rules of a
     :class:`environment.status.Triggerable` (see :meth:`environment.status.Triggerable.react_to`).
 
-    Members : ``ON_HIT``, ``ON_DAMAGE``, ``END_TURN`` and ``ON_INVESTIGATION``.
+    Members : ``ON_HIT``, ``ON_DAMAGE``, ``END_TURN``, ``ON_INVESTIGATION``, ``ON_STAMINA_ZERO`` and ``ON_REASON_ZERO``
+    (the current Stamina or Reason falls to 0 or below, in or out of combat, whether or not the character dies from it).
     """
     ON_HIT = "on-hit"
     ON_DAMAGE = "on-damage"
     END_TURN = "end-turn"
     ON_INVESTIGATION = "on-investigation"
+    ON_STAMINA_ZERO = "on-stamina-zero"
+    ON_REASON_ZERO = "on-reason-zero"
 
 class DamageType(Enum):
     """
