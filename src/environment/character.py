@@ -1,17 +1,16 @@
 #TODO : Add tests for the Stats class.
-#TODO : Need do distinguish active traits (which are sorted by triggers) from lists of perks/spells/statuses... (Decide how to use that)
-#TODO : Method to add or remove statuses, effects. Etc.
-#TODO : Method to use objects
-#TODO : Method to use an object
-#TODO : Method to discard an ally
-#TODO : Method to use an ally
-#TODO : Enforce inventory_size when an item is added to the inventory (overflow to the storage)
+#TODO : add(status) / remove(status) : put a status in its list (injuries, curses, spells, allies, perks) or take it out,
+#        then call cap_stats_to_max(). Only the bookkeeping : using or discarding (conditions, effects) is done by
+#        the game state (see environment.gamestate).
 
 from environment.passives import InventoryBonus, MaxStatBonus, MaxStatPercentBonus, Passive, StatBonus
 from environment.types import STATS_WITH_MAXIMUM, PassiveScope, StatName, Stats
 
 BASE_INVENTORY_SIZE = 4
 """Number of places in the inventory of a character, before any bonus (ex : a backpack)."""
+
+SLOTS = ("A", "B", "C")
+"""Equipment slots of every character : A (weapons), B (tools, ex : a flashlight or a backpack) and C (trinkets)."""
 
 
 class NonValidStat(Exception):
@@ -72,9 +71,10 @@ class Character():
         leveling up. Defaults to a new empty list.
     :type perks: list, optional
 
-    :param slots: Equipment slots of the character. Each key is a slot ("A", "B", "C") and its value the item
-        equipped there, or None if the slot is empty. Defaults to three empty slots A, B and C.
-    :type slots: dict[str, :class:`environment.items.Item` | None], optional
+    :param slots: Starting equipment of the character : each key is one of the slots of :data:`SLOTS` and its value
+        the item equipped there. The slots not given are empty. Every character has the same slots (A, B and C).
+        Defaults to no equipment.
+    :type slots: dict[str, :class:`environment.items.Item`], optional
 
     :param spells: Spells possessed by the character. These spells can be used in combat or during the game for
         different buffs/debuffs. Defaults to a new empty list.
@@ -87,6 +87,9 @@ class Character():
     :param inventory: Inventory of the character. It contains the items carried (weapons, equipment...), some of
         them can be equipped. Defaults to a new empty list.
     :type inventory: list[:class:`environment.items.Item`], optional
+
+    :raises ItemError: If ``slots`` has a key that isn't one of :data:`SLOTS`, or an item put in a slot it doesn't go in
+    :raises ValueError: If ``bullets`` or ``cigarettes`` is negative
     """
 
     def __init__(self,stats:Stats, bullets:int=0, cigarettes:int=0, in_combat:bool = False, is_dead:bool = False, allies:list = None, curses:list = None,
@@ -94,7 +97,13 @@ class Character():
         self.current_stats = Stats(**vars(stats))
         self.brut_stats = Stats(**vars(stats))
         self.max_stats = {stat: getattr(stats, stat.value) for stat in STATS_WITH_MAXIMUM}
-        self.slots = slots if slots is not None else {"A" : None, "B" : None, "C" : None}
+        self.slots = {slot: None for slot in SLOTS}
+        for slot, item in (slots or {}).items():
+            if slot not in SLOTS:
+                raise ItemError(f"\"{slot}\" isn't an equipment slot (slots : {', '.join(SLOTS)})")
+            if item is not None and item.slot != slot:
+                raise ItemError(f"\"{item.name}\" goes in the slot \"{item.slot}\", not in \"{slot}\"")
+            self.slots[slot] = item
         self.bullets = bullets
         self.cigarettes = cigarettes
         self.allies = allies if allies is not None else []
@@ -228,6 +237,23 @@ class Character():
         percent = sum(bonus.percent for bonus in self.active_passives(MaxStatPercentBonus) if bonus.stat == name)
         return max(1, flat * (100 + percent) // 100)
 
+    def change_stat(self, name:StatName, amount:int) -> None:
+        """Changes the current value of a stat. Every change of a current stat should go through this method.
+
+        Stamina and Reason can't go above their maximum (see :meth:`max_stat`). There is no floor : they can go below 0
+        (ex : in Last Stand). It only changes the value : triggers and death are handled by the game state.
+
+        :param name: The stat to change
+        :type name: :class:`environment.types.StatName`
+
+        :param amount: Amount added to the stat (negative to remove)
+        :type amount: int
+        """
+        value = getattr(self.current_stats, name.value) + amount
+        if name in STATS_WITH_MAXIMUM:
+            value = min(value, self.max_stat(name))
+        setattr(self.current_stats, name.value, value)
+
     def cap_stats_to_max(self) -> None:
         """Lowers the current Stamina and Reason to their maximum if they are above it.
 
@@ -258,13 +284,16 @@ class Character():
         computed by :meth:`stat` from the items equipped. If the new item lowers a maximum below the current value,
         the current value is lowered to it (see :meth:`cap_stats_to_max`).
 
+        If the item that goes back to the inventory gave inventory places (ex : a backpack), the inventory can end up
+        with more items than places : the last items of the inventory then go to the storage
+        (see :meth:`send_overflow_to_storage`).
+
         :param item: Item of the inventory to equip
         :type item: :class:`environment.items.Item`
 
         :raises ItemError: If the item can't be equipped, if its slot isn't one of the character's slots, or if the
             item isn't in the inventory
         """
-        # TODO : If inventory size is added, it needs to be modified here
         if not item.is_equippable:
             raise ItemError(f"\"{item.name}\" can't be equipped")
         if item.slot not in self.slots:
@@ -282,6 +311,41 @@ class Character():
         self.slots[item.slot] = item
         # The new item can lower the maximum Stamina or Reason (ex : a mask giving -4 max Stamina)
         self.cap_stats_to_max()
+        # The item unequipped can have given inventory places (ex : a backpack)
+        self.send_overflow_to_storage()
+
+    @property
+    def inventory_is_full(self) -> bool:
+        """Checks if every place of the inventory is taken (see :attr:`inventory_size`).
+
+        :return: True if the inventory has no free place, False otherwise
+        :rtype: bool
+        """
+        return len(self.inventory) >= self.inventory_size
+
+    def add_item(self, item) -> bool:
+        """Gives an item to the character : it goes to the inventory if there is a free place, otherwise to the
+        storage (the storage has no limit).
+
+        :param item: The item given
+        :type item: :class:`environment.items.Item`
+
+        :return: True if the item went to the inventory, False if it went to the storage
+        :rtype: bool
+        """
+        if self.inventory_is_full:
+            self.storage.append(item)
+            return False
+        self.inventory.append(item)
+        return True
+
+    def send_overflow_to_storage(self) -> None:
+        """Sends the last items of the inventory to the storage while the inventory holds more items than its places
+        (ex : after a backpack is unequipped).
+        """
+        # TODO : Which items the game sends to the storage in this case isn't documented (the last ones are assumed).
+        while len(self.inventory) > self.inventory_size:
+            self.storage.append(self.inventory.pop())
 
     def send_storage(self,item):
         # TODO : Change or add another Error to be more explicit than "ItemError"
@@ -303,10 +367,12 @@ class Character():
         :param item: Item of the storage to send to the inventory
         :type item: :class:`environment.items.Item`
 
-        :raises ItemError: If the item isn't in the storage
+        :raises ItemError: If the item isn't in the storage, or if the inventory is full
         """
         if item not in self.storage:
             raise ItemError(f"\"{item.name}\" isn't in the storage")
+        if self.inventory_is_full:
+            raise ItemError(f"\"{item.name}\" can't go to the inventory : it is full ({self.inventory_size} places)")
         self.storage.remove(item)
         self.inventory.append(item)
 
