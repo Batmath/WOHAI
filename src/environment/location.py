@@ -55,7 +55,7 @@ class Location():
         :return: The actions whose condition is met (or that have no condition)
         :rtype: list[:class:`environment.event.Choice`]
         """
-        return [action for action in self.actions if action.is_available(state)]
+        return [action for action in self.actions if action.condition_met(state)]
         
 
     def reset_accessible_events(self):

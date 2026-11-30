@@ -45,6 +45,7 @@ Ex : ::
 import random
 
 from environment.modifiers import Impact, StatChange
+from environment.status import ConditionsUnmet
 from environment.types import Condition, StatName
 
 CHECK_DIE = 12 # Dice Check 
@@ -127,20 +128,41 @@ class Scene:
         for impact in self.impacts:
             impact.apply(state)
 
-    def get_choice(self, i):
-        """Returns the choice at index ``i``.
+    def get_choice(self, i, state = None):
+        """Returns the choice at index ``i``, to select it.
+
+        If ``state`` is given, the choice also has to be unlocked (see :meth:`Choice.condition_met`).
 
         :param i: Index of the choice
         :type i: int
+
+        :param state: The current game state, used to check the condition of the choice. None to skip the check.
+            Defaults to None.
+        :type state: :class:`environment.gamestate.GameState`, optional
 
         :return: The choice at index ``i``
         :rtype: :class:`Choice`
 
         :raises IndexError: If ``i`` isn't a valid index of the list of choices
+        :raises ConditionsUnmet: If ``state`` is given and the choice is locked
         """
         if i >= len(self.choices) or i < 0:
             raise IndexError("get_choice Error : tried to select an unrecognized choice on the scene \"{}\"".format(self.text))
-        return self.choices[i]
+        choice = self.choices[i]
+        if state is not None and not choice.condition_met(state):
+            raise ConditionsUnmet(f"The choice \"{choice.text}\" is locked : its condition isn't met")
+        return choice
+
+    def available_choices(self, state) -> list["Choice"]:
+        """Returns the choices of the scene that can currently be selected (their condition is met, or they have none).
+
+        :param state: The current game state, given to the conditions of the choices
+        :type state: :class:`environment.gamestate.GameState`
+
+        :return: The unlocked choices, in their order
+        :rtype: list[:class:`Choice`]
+        """
+        return [choice for choice in self.choices if choice.condition_met(state)]
 
     def leaves(self) -> list["Scene"]:
         """Returns every possible ending of the scene, i.e. every leaf below it (the scene itself if it is a leaf).
@@ -155,11 +177,19 @@ class Scene:
             return [self]
         return [leaf for choice in self.choices for outcome in choice.outcomes for leaf in outcome.leaves()]
 
-    def read_choices(self):
+    def read_choices(self, state = None):
         """Prints the choices of the scene in a readable format, numbered from 1.
+
+        If ``state`` is given, the locked choices are still printed (as in the game, where they are greyed out), but
+        marked ``[LOCKED]``.
+
+        :param state: The current game state, used to check the condition of each choice. None to print them all
+            without checking. Defaults to None.
+        :type state: :class:`environment.gamestate.GameState`, optional
         """
         for i,choice in enumerate(self.choices):
-            print("Choice {}".format(i+1))
+            locked = state is not None and not choice.condition_met(state)
+            print("Choice {}{}".format(i+1, " [LOCKED]" if locked else ""))
             print("{}\n".format(str(choice)))
 
     def _format(self, depth:int) -> str:
@@ -199,11 +229,19 @@ class Choice:
     Both kinds share the same methods (:meth:`resolve`, :attr:`outcomes`...), so the code using a choice never has
     to check which kind it is : each class applies its own rule.
 
-    A choice can also cost something (ex : Doom, money), or be available only under some conditions
-    (ex : action unlocked, item owned).
+    A choice can also cost something (ex : Doom, money).
 
-    Ex : ``Choice("Run away", Scene("You run away."))`` or
-    ``Choice("Take the knife", Scene("You take the knife.", [ObjectChange(knife, 1)]))``.
+    In the game, a choice can be locked behind something the character has : an item (ex : a flashlight), a spell, an
+    ally, a status... It is given by ``condition`` : a function that receives the game state and returns True if the
+    choice can be selected. A locked choice is still shown to the player, but can't be selected (see
+    :meth:`condition_met`, :meth:`Scene.available_choices` and :meth:`Scene.get_choice`). Without a condition, the
+    choice can always be selected.
+
+    Ex : ``Choice("Run away", Scene("You run away."))``, or a choice locked behind a flashlight (any item whose name
+    contains "Flashlight") : ::
+
+        Choice("Use your flashlight", Scene("..."),
+               condition=lambda state: any("Flashlight" in item.name for item in state.character.inventory))
 
     :param text: Text displayed for the choice.
     :type text: str
@@ -214,8 +252,8 @@ class Choice:
     :param cost: What the player pays to pick the choice (ex : Doom, money). Defaults to a new empty list.
     :type cost: list[:class:`environment.modifiers.StatChange`], optional
 
-    :param condition: Condition that has to be met for the choice to be available (ex : action unlocked, enough
-        money, item owned). None if the choice is always available. Defaults to None.
+    :param condition: Condition that has to be met for the choice to be selected (ex : an item, a spell, an ally or a
+        status owned, enough money, action unlocked). None if the choice can always be selected. Defaults to None.
     :type condition: :data:`environment.types.Condition`, optional
     """
     # TODO : The payment of ``cost`` isn't implemented yet (it needs StatChange.apply, see environment.modifiers).
@@ -234,13 +272,13 @@ class Choice:
         """
         return [self.outcome]
 
-    def is_available(self, state) -> bool:
-        """Checks if the choice can currently be picked by the player.
+    def condition_met(self, state) -> bool:
+        """Checks if the choice can currently be selected by the player : its condition is met, or it has none.
 
         :param state: The current game state, given to :attr:`condition`
         :type state: :class:`environment.gamestate.GameState`
 
-        :return: True if the choice has no condition or if its condition is met, False otherwise
+        :return: True if the choice has no condition or if its condition is met, False if it is locked
         :rtype: bool
         """
         return self.condition is None or bool(self.condition(state))
