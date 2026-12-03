@@ -1,6 +1,12 @@
+from typing import TYPE_CHECKING
+
 from environment.passives import Passive
 from environment.status import Rule, Status, Usable
 from environment.types import Condition, Effect
+
+if TYPE_CHECKING:
+    # Only read by type checkers : environment.modifiers already imports this module
+    from environment.modifiers import Impact
 
 class Injury(Status):
     """
@@ -157,6 +163,68 @@ class Ally(Usable):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, use_condition=use_condition, use_effect=use_effect,
                          passives=passives)
+
+class Perk(Status):
+    """
+    A perk of the character : a bonus chosen among three when leveling up.
+
+    What distinguishes it from a simple :class:`environment.status.Status` :
+
+    - it can be exclusive to a character (``specific_character``), or generic ;
+    - it can change the character directly when it is chosen (``gain_impacts``, ex : restoring 2 Stamina and 2 Reason) ;
+    - it can be ``instant`` : it then only does that, and is never stored in the character. It can therefore be offered
+      again. Any other perk is stored, for its lasting effects (``passives`` and ``rules``) or simply because events can
+      require it, and is offered only once.
+
+    The other parameters are those of :class:`environment.status.Status`, except that a perk can't be discarded by
+    default.
+
+    Ex : ``Perk("Generic")`` or ``Perk("Exclusive", specific_character=3, passives=[InventoryBonus(1)])``.
+
+    :param specific_character: ID of the character the perk is exclusive to. None if the perk is generic.
+        Defaults to None.
+    :type specific_character: int, optional
+
+    :param instant: Indicates if the perk only applies its ``gain_impacts``, without being stored. Defaults to False.
+    :type instant: bool, optional
+
+    :param gain_impacts: Changes applied once, when the perk is chosen. Defaults to a new empty list.
+    :type gain_impacts: list[:class:`environment.modifiers.Impact`], optional
+
+    :raises ValueError: If the perk is instant but has passives or rules, which would never count
+    """
+    # TODO : The level up : draw three perks among those that can be offered (rerolling costs 4% Doom), apply the
+    #        gain_impacts of the one chosen, and give a copy of it unless it is instant. The player also chooses a stat
+    #        to raise, or to recover Stamina or Reason : it isn't a perk, only a change of the current value.
+
+    def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
+                 discard_effect:Effect|None = None, discardable:bool = False, passives:list[Passive]|None = None,
+                 specific_character:int|None = None, instant:bool = False, gain_impacts:list["Impact"]|None = None):
+        if instant and (passives or rules):
+            raise ValueError(f"Perk error : \"{name}\" is instant, so it can't have passives or rules")
+        super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
+                         discardable=discardable, passives=passives)
+        self.specific_character = specific_character
+        self.instant = instant
+        self.gain_impacts = gain_impacts if gain_impacts is not None else []
+
+    def can_be_offered(self, character, all_perks:bool = False) -> bool:
+        """Checks if the perk can be offered to a character when leveling up : it is generic or exclusive to this
+        character, and the character doesn't already have it (an instant perk is never stored, so it can always be).
+
+        A perk the character has is recognized by its name, since each character has its own copy of it.
+
+        :param character: The character leveling up
+        :type character: :class:`environment.character.Character`
+
+        :param all_perks: Option of the game that offers the exclusive perks to every character. Defaults to False.
+        :type all_perks: bool, optional
+
+        :rtype: bool
+        """
+        if self.specific_character is not None and not all_perks and self.specific_character != character.id:
+            return False
+        return all(perk.name != self.name for perk in character.perks)
 
 class God():
     """
