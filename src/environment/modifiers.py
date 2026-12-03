@@ -43,7 +43,7 @@ class Impact:
         """
         raise NotImplementedError(f"{type(self).__name__} must define describe()")
 
-@dataclass
+@dataclass(frozen=True)
 class StatChange(Impact):
     """
     An impact that changes one of the character's stats.
@@ -78,7 +78,7 @@ class StatChange(Impact):
         """
         return "{:+d} {}".format(self.amount, self.stat.value)
 
-@dataclass
+@dataclass(frozen=True)
 class ObjectChange(Impact):
     """
     An impact that gives or removes an object (item, ally, curse, injury, spell) to the character.
@@ -104,7 +104,8 @@ class ObjectChange(Impact):
 
         :raises NotImplementedError: Always, until the content of the game state is defined
         """
-        # TODO : Implement once GameState holds the character (ex : add the object to the right list of the character).
+        # TODO : Implement once GameState holds the character (ex : state.character.add / remove). Give a copy
+        #        of the object : a scene can be played several times, and each time needs an object of its own.
         raise NotImplementedError("ObjectChange.apply needs the content of GameState to be defined")
 
     def describe(self) -> str:

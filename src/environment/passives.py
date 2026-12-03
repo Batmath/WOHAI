@@ -35,7 +35,7 @@ class Passive:
         raise NotImplementedError(f"{type(self).__name__} must define describe()")
 
 
-@dataclass
+@dataclass(frozen=True)
 class StatBonus(Passive):
     """
     A bonus (or a malus, if negative) to one of the character's stats, for as long as its owner is equipped.
@@ -60,7 +60,7 @@ class StatBonus(Passive):
         return "{:+d} {}".format(self.amount, self.stat.value)
 
 
-@dataclass
+@dataclass(frozen=True)
 class MaxStatBonus(Passive):
     """
     A bonus (or a malus, if negative) to the maximum of one of the character's stats, for as long as its owner is
@@ -86,7 +86,7 @@ class MaxStatBonus(Passive):
         return "{:+d} max {}".format(self.amount, self.stat.value)
 
 
-@dataclass
+@dataclass(frozen=True)
 class MaxStatPercentBonus(Passive):
     """
     A bonus (or a malus, if negative) in percent to the maximum of one of the character's stats, for as long as its
@@ -113,7 +113,7 @@ class MaxStatPercentBonus(Passive):
         return "{:+d}% max {}".format(self.percent, self.stat.value)
 
 
-@dataclass
+@dataclass(frozen=True)
 class InventoryBonus(Passive):
     """
     Additional places in the character's inventory, for as long as its owner is equipped (ex : a backpack).
