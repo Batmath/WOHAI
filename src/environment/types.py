@@ -64,11 +64,44 @@ class DamageType(Enum):
     Use it instead of a raw string (e.g. ``DamageType.SHARP`` rather than ``"sharp"``), so that a typo raises an error
     immediately. It is used by :class:`environment.items.Weapon` to indicate the type of its damage.
 
-    Members : ``SHARP`` (ex : a katana, an axe), ``BLUNT`` (ex : a bat, a shovel) and ``FIREARM`` (ex : a rifle).
+    Members : ``SHARP`` (ex : a katana, an axe), ``BLUNT`` (ex : a bat, a shovel), ``FIREARM`` (ex : a rifle),
+    ``FIRE`` and ``MAGIC``. An enemy can be weak to some of them (see :class:`environment.enemies.Enemy`).
     """
     SHARP = "sharp"
     BLUNT = "blunt"
     FIREARM = "firearm"
+    FIRE = "fire"
+    MAGIC = "magic"
+
+class DamageTarget(Enum):
+    """
+    Enumeration of what the damage of an enemy's attack changes.
+
+    Members : ``STA`` (lowers Stamina), ``REA`` (lowers Reason), ``ALL`` (lowers both) and ``DOOM`` (raises Doom).
+    """
+    STA = "sta"
+    REA = "rea"
+    ALL = "all"
+    DOOM = "doom"
+
+class EnemyType(Enum):
+    """
+    Enumeration of the primary types of enemies, as listed by the bestiary of the game : every enemy has exactly one
+    (shown by an icon in battle). Some actions and items only work on some of them (ex : a ghost can't be hit by normal
+    attacks, a vampire usually steals life). The other labels shown when the enemy is assessed (ex : its gender) are
+    its tags (see :class:`environment.enemies.Enemy`).
+
+    Members : ``CIRCLE``, ``ELDRITCH``, ``GHOST``, ``HUMAN``, ``MONSTER``, ``PLANT``, ``UNDEAD`` and ``VAMPIRE``.
+    """
+    GHOST = "ghost"
+    HUMAN = "human"
+    UNDEAD = "undead"
+    MONSTER = "monster"
+    ELDRITCH = "eldritch"
+    PLANT = "plant"
+    VAMPIRE = "vampire"
+    CIRCLE = "circle"
+
 
 class PassiveScope(Enum):
     """
