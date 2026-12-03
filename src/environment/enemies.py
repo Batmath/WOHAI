@@ -104,6 +104,40 @@ class EnemyAttack:
         return ()
 
 
+@dataclass(frozen=True)
+class Drop:
+    """
+    Something an enemy can give when it is defeated. It can't be modified once created, since every fight against this
+    enemy shares it.
+
+    Ex : an item always dropped, and a better one dropped instead when the character has a perk : ::
+
+        Drop([ObjectChange(steak_knife, 1)], condition=lambda state: not has_pickpocket(state))
+        Drop([ObjectChange(army_knife, 1)], condition=has_pickpocket)
+
+    :param impacts: Changes when the drop happens (ex : an item given).
+    :type impacts: list[:class:`environment.modifiers.Impact`]
+
+    :param chance: Probability of the drop, between 0 (never) and 1 (always). Defaults to 1.
+    :type chance: float, optional
+
+    :param condition: Condition that has to be met for the drop to be possible (ex : a perk owned). None if it always
+        is. Defaults to None.
+    :type condition: :data:`environment.types.Condition`, optional
+
+    :raises ValueError: If ``chance`` isn't between 0 and 1
+    """
+    impacts: tuple[Impact, ...]
+    chance: float = 1
+    condition: Condition|None = None
+
+    def __post_init__(self):
+        if not 0 <= self.chance <= 1:
+            raise ValueError(f"Drop error : chance must be between 0 and 1, not {self.chance}")
+        # The list given is copied in a tuple, so that the drop really can't be modified (frozen forbids a simple =)
+        object.__setattr__(self, "impacts", tuple(self.impacts))
+
+
 class Enemy():
     """
     An enemy, with its stats and its attacks. See :meth:`spawn` to get the enemy of a fight.
@@ -120,41 +154,56 @@ class Enemy():
     :param attacks: Attacks of the enemy. Defaults to a new empty list (an enemy that can't attack).
     :type attacks: list[:class:`EnemyAttack`], optional
 
-    :param types: Types of the enemy (ex : ``{EnemyType.GHOST}``). Defaults to a new empty set.
-    :type types: set[:class:`environment.types.EnemyType`], optional
+    :param enemy_type: Primary type of the enemy (ex : ``EnemyType.HUMAN``) : every enemy has exactly one, and it is
+        what the mechanics of the game use.
+    :type enemy_type: :class:`environment.types.EnemyType`
 
-    :param weaknesses: Types of damage the enemy is weak to. Defaults to a new empty set.
-    :type weaknesses: set[:class:`environment.types.DamageType`], optional
+    :param tags: Other labels shown when the enemy is assessed, in their order : none, one or several (ex : ``("MALE",)``,
+        ``("??",)``, ``("FOUND YOU", "FOUND YOU")``). No mechanic is known to use them. Defaults to none.
+    :type tags: tuple[str, ...], optional
+
+    :param weakness: Type of damage the enemy is weak to : an enemy has one at most. None if it has none (shown as
+        "Nothing"). Defaults to None.
+    :type weakness: :class:`environment.types.DamageType`, optional
+
+    :param skill: Name of the special skill of the enemy, shown when it is assessed (ex : ``"VAMPIRE"`` for life steal).
+        None if it has no special skill (shown as ``[??]``). Defaults to None.
+    :type skill: str, optional
 
     :param xp: Experience given when the enemy is defeated. Defaults to 0.
     :type xp: int, optional
 
-    :param rewards: Other rewards when the enemy is defeated (ex : an item). Defaults to a new empty list.
-    :type rewards: list[:class:`environment.modifiers.Impact`], optional
+    :param drops: What the enemy can give when it is defeated, each with its chance and its condition (see
+        :meth:`roll_drops`). Defaults to a new empty list.
+    :type drops: list[:class:`Drop`], optional
 
-    :raises TypeError: If ``types`` or ``weaknesses`` contains something else than members of their enumeration
+    :raises TypeError: If ``enemy_type`` or ``weakness`` isn't a member of its enumeration
     :raises ValueError: If ``health`` isn't positive
     """
-    # TODO : Own rules of a fight : player actions added or disabled by the enemy. It needs the actions of the player.
+    # TODO : Own rules of a fight : player actions added or disabled by the enemy, and actions the enemy is immune to
+    #        (a ghost to normal attacks, some bosses to kick, attack and strong attack). It needs the player's actions.
+    # TODO : Effects of the skills (ex : life steal, no escape, power and damage growing with Doom) : rules reacting to
+    #        the moments of the fight, once the battle exists.
 
-    def __init__(self, name:str, health:int, power:int, attacks:list[EnemyAttack]|None = None,
-                 types:set[EnemyType]|None = None, weaknesses:set[DamageType]|None = None, xp:int = 0,
-                 rewards:list[Impact]|None = None):
+    def __init__(self, name:str, health:int, power:int, enemy_type:EnemyType, attacks:list[EnemyAttack]|None = None,
+                 tags:tuple[str, ...] = (), weakness:DamageType|None = None, skill:str|None = None, xp:int = 0,
+                 drops:list[Drop]|None = None):
         if health <= 0:
             raise ValueError(f"Enemy error : health must be positive, not {health}")
-        for value, kind in ((types, EnemyType), (weaknesses, DamageType)):
-            for member in value or ():
-                if not isinstance(member, kind):
-                    raise TypeError(f"Enemy error : {member!r} isn't a {kind.__name__}")
+        for value, kind in ((enemy_type, EnemyType), (weakness, DamageType)):
+            if value is not None and not isinstance(value, kind):
+                raise TypeError(f"Enemy error : {value!r} isn't a {kind.__name__}")
         self.name = name
         self.max_health = health
         self.health = health
         self.power = power
         self.attacks = list(attacks or [])
-        self.types = set(types or ())
-        self.weaknesses = set(weaknesses or ())
+        self.enemy_type = enemy_type
+        self.tags = tuple(tags)
+        self.weakness = weakness
+        self.skill = skill
         self.xp = xp
-        self.rewards = list(rewards or [])
+        self.drops = list(drops or [])
         self.next_attack = None
 
     def spawn(self) -> "Enemy":
@@ -167,9 +216,7 @@ class Enemy():
         enemy = copy.copy(self)
         # copy.copy shares the containers with the model
         enemy.attacks = list(self.attacks)
-        enemy.types = set(self.types)
-        enemy.weaknesses = set(self.weaknesses)
-        enemy.rewards = list(self.rewards)
+        enemy.drops = list(self.drops)
         enemy.health = self.max_health
         enemy.next_attack = None
         return enemy
@@ -194,6 +241,24 @@ class Enemy():
         if amount < 0:
             raise ValueError(f"Enemy error : the damage can't be negative, not {amount}")
         self.health = max(0, self.health - amount)
+
+    def roll_drops(self, state, rng:random.Random) -> list[Impact]:
+        """Draws what the enemy gives when it is defeated : each drop whose condition is met happens with its chance.
+        It doesn't apply the impacts.
+
+        :param state: The current game state, given to the conditions of the drops
+        :type state: :class:`environment.gamestate.GameState`
+
+        :param rng: Random generator used for the chances
+        :type rng: random.Random
+
+        :return: The impacts of the drops that happen, in the order of the drops
+        :rtype: list[:class:`environment.modifiers.Impact`]
+        """
+        # TODO : The chances of the drops aren't documented : they have to be checked in the game.
+        return [impact for drop in self.drops
+                if (drop.condition is None or drop.condition(state)) and rng.random() < drop.chance
+                for impact in drop.impacts]
 
     def choose_next_attack(self, state, rng:random.Random) -> EnemyAttack|None:
         """Chooses the next attack among those whose condition is met, according to their weights, and stores it in
