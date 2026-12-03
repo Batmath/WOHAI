@@ -1,16 +1,19 @@
 #TODO : Add tests for the Stats class.
-#TODO : add(status) / remove(status) : put a status in its list (injuries, curses, spells, allies, perks) or take it out,
-#        then call cap_stats_to_max(). Only the bookkeeping : using or discarding (conditions, effects) is done by
-#        the game state (see environment.gamestate).
 
+from environment.conditions import Ally, Curse, Injury, Perk, Spell
+from environment.items import Item
 from environment.passives import InventoryBonus, MaxStatBonus, MaxStatPercentBonus, Passive, StatBonus
-from environment.types import STATS_WITH_MAXIMUM, PassiveScope, StatName, Stats
+from environment.types import STATS_WITH_MAXIMUM, PassiveScope, StatName, Stats, Trigger
 
 BASE_INVENTORY_SIZE = 4
 """Number of places in the inventory of a character, before any bonus (ex : a backpack)."""
 
 SLOTS = ("A", "B", "C")
 """Equipment slots of every character : A (weapons), B (tools, ex : a flashlight or a backpack) and C (trinkets)."""
+
+STATUS_LISTS = {Injury: "injuries", Curse: "curses", Spell: "spells", Ally: "allies", Perk: "perks"}
+"""List of the character in which each kind of status goes. The items aren't here : they have their own rule, since they
+can be equipped, in the inventory or in the storage."""
 
 
 class NonValidStat(Exception):
@@ -33,10 +36,11 @@ class Character():
     character's own maximums, which start at the stats given and can change for good (ex : a spell costing 1 max
     Stamina). The maximum that counts, passive effects included, is given by :meth:`max_stat`.
 
-    The passive effects of the character's items and statuses (see :mod:`environment.passives`) are never applied to the
-    character : the values that count in the game are computed when needed, from the character's own values and what
-    it has (see :meth:`active_passives`).
-    Ex : :meth:`stat` for a stat (used by skill checks), :attr:`inventory_size` for the number of inventory places.
+    The passive effects of the character's items and statuses (see :mod:`environment.passives`) are never applied to its
+    own values. Their totals are stored apart, and rebuilt from scratch each time what the character has changes : there
+    is nothing to undo, and reading a value (:meth:`stat`, :meth:`max_stat`, :attr:`inventory_size`) is immediate.
+    For this reason, the lists and the slots can be read freely, but have to be changed through the methods
+    (:meth:`add`, :meth:`remove`, :meth:`equip`...), never directly. The lists given at the creation are copied.
 
     :param stats: Stats of the character at its creation.
     :type stats: :class:`environment.types.Stats`
@@ -69,7 +73,7 @@ class Character():
 
     :param perks: Perks possessed by the character. Perks are buffs and/or new skills that can be obtained while
         leveling up. Defaults to a new empty list.
-    :type perks: list, optional
+    :type perks: list[:class:`environment.conditions.Perk`], optional
 
     :param slots: Starting equipment of the character : each key is one of the slots of :data:`SLOTS` and its value
         the item equipped there. The slots not given are empty. Every character has the same slots (A, B and C).
@@ -88,12 +92,18 @@ class Character():
         them can be equipped. Defaults to a new empty list.
     :type inventory: list[:class:`environment.items.Item`], optional
 
+    :param id: Identifier of the character, to which events and perks can be specific. None if it has none.
+        Defaults to None.
+    :type id: int, optional
+
     :raises ItemError: If ``slots`` has a key that isn't one of :data:`SLOTS`, or an item put in a slot it doesn't go in
     :raises ValueError: If ``bullets`` or ``cigarettes`` is negative
     """
 
     def __init__(self,stats:Stats, bullets:int=0, cigarettes:int=0, in_combat:bool = False, is_dead:bool = False, allies:list = None, curses:list = None,
-                injuries:list = None, perks:list = None, slots:dict = None, spells:list = None, storage:list = None, inventory:list = None) -> None:
+                injuries:list = None, perks:list = None, slots:dict = None, spells:list = None, storage:list = None, inventory:list = None,
+                id:int|None = None) -> None:
+        self.id = id
         self.current_stats = Stats(**vars(stats))
         self.brut_stats = Stats(**vars(stats))
         self.max_stats = {stat: getattr(stats, stat.value) for stat in STATS_WITH_MAXIMUM}
@@ -106,15 +116,16 @@ class Character():
             self.slots[slot] = item
         self.bullets = bullets
         self.cigarettes = cigarettes
-        self.allies = allies if allies is not None else []
-        self.curses = curses if curses is not None else []
-        self.injuries = injuries if injuries is not None else []
-        self.perks = perks if perks is not None else []
-        self.spells = spells if spells is not None else []
-        self.inventory = inventory if inventory is not None else []
-        self.storage = storage if storage is not None else []
+        self.allies = list(allies or [])
+        self.curses = list(curses or [])
+        self.injuries = list(injuries or [])
+        self.perks = list(perks or [])
+        self.spells = list(spells or [])
+        self.inventory = list(inventory or [])
+        self.storage = list(storage or [])
         self.in_combat = in_combat
         self.is_dead = is_dead
+        self._refresh()
 
     @property
     def bullets(self) -> int:
@@ -169,6 +180,137 @@ class Character():
         """
         return [item for item in self.slots.values() if item is not None]
 
+    def active_statuses(self) -> list:
+        """Returns everything whose passive effects and rules currently count : the equipped items, the items of the
+        inventory whose scope is :attr:`environment.types.PassiveScope.CARRIED`, and every injury, curse, spell, ally
+        and perk. The items of the storage never count.
+
+        :return: The active items and statuses
+        :rtype: list[:class:`environment.status.Status`]
+        """
+        carried = [item for item in self.inventory if item.passive_scope == PassiveScope.CARRIED]
+        return self.equipped_items() + carried + self.injuries + self.curses + self.spells + self.allies + self.perks
+
+    def _refresh(self) -> None:
+        """Rebuilds what is stored about the active statuses : the totals of their passive effects, and which of them
+        react to each trigger. New containers are created each time, so that one being looped over never changes.
+        """
+        active = self.active_statuses()
+        self._active_ids = {id(status) for status in active}
+        self._stat_bonus, self._max_flat, self._max_percent = {}, {}, {}
+        self._inventory_bonus = 0
+        self._reacting = {}
+        for status in active:
+            for passive in status.passives:
+                if isinstance(passive, StatBonus):
+                    self._stat_bonus[passive.stat] = self._stat_bonus.get(passive.stat, 0) + passive.amount
+                elif isinstance(passive, MaxStatBonus):
+                    self._max_flat[passive.stat] = self._max_flat.get(passive.stat, 0) + passive.amount
+                elif isinstance(passive, MaxStatPercentBonus):
+                    self._max_percent[passive.stat] = self._max_percent.get(passive.stat, 0) + passive.percent
+                elif isinstance(passive, InventoryBonus):
+                    self._inventory_bonus += passive.places
+            for trigger in status.rules_by_trigger:
+                self._reacting.setdefault(trigger, []).append(status)
+
+    def __setstate__(self, attributes:dict) -> None:
+        """Restores a copied character (``copy.deepcopy``). What :meth:`_refresh` stores designates the objects of the
+        original, so it is rebuilt for the copy.
+        """
+        self.__dict__.update(attributes)
+        self._refresh()
+
+    def _on_change(self) -> None:
+        """Called after an active status is gained or lost : rebuilds the totals, then sends the overflow of the
+        inventory to the storage and lowers the stats to their maximum.
+        """
+        self._refresh()
+        self.send_overflow_to_storage()
+        self.cap_stats_to_max()
+
+    def react_to(self, trigger:Trigger, state) -> None:
+        """Makes every active status that has a rule for ``trigger`` react (see
+        :meth:`environment.status.Triggerable.react_to`). It is meant to be called by the game state.
+
+        A reaction can add or remove statuses. The statuses that react are those active when the trigger happens :
+        one added meanwhile doesn't react this time, and one removed before its turn doesn't react.
+
+        :param trigger: The moment of the game that is happening
+        :type trigger: :class:`environment.types.Trigger`
+
+        :param state: The current game state, given to the conditions and effects of the rules
+        :type state: :class:`environment.gamestate.GameState`
+        """
+        for status in tuple(self._reacting.get(trigger, ())):
+            if id(status) in self._active_ids:
+                status.react_to(trigger, state)
+
+    def has(self, obj) -> bool:
+        """Checks if the character has an object, wherever it is (equipped, inventory, storage or status lists).
+
+        :param obj: The item or status looked for
+        :type obj: :class:`environment.status.Status`
+
+        :rtype: bool
+        """
+        places = [self.equipped_items(), self.inventory, self.storage]
+        places += [getattr(self, name) for name in STATUS_LISTS.values()]
+        return any(obj is owned for place in places for owned in place)
+
+    def _status_list(self, obj) -> list:
+        """Returns the list in which a status goes, according to its class (see :data:`STATUS_LISTS`).
+
+        :raises TypeError: If the object isn't one of these kinds of status
+        """
+        for kind, name in STATUS_LISTS.items():
+            if isinstance(obj, kind):
+                return getattr(self, name)
+        raise TypeError(f"Character error : a {type(obj).__name__} can't be added to or removed from a character")
+
+    def add(self, obj) -> None:
+        """Gives an item or a status to the character. Its class decides where it goes : an item (or a weapon, which is
+        an item) goes through :meth:`add_item`, any other status goes to its list (see :data:`STATUS_LISTS`).
+
+        :param obj: The object given
+        :type obj: :class:`environment.status.Status`
+
+        :raises TypeError: If the object isn't an item or one of the kinds of :data:`STATUS_LISTS`
+        :raises ValueError: If the character already has this very object (two identical objects are accepted), or if it
+            is an instant perk
+        """
+        if isinstance(obj, Item):
+            self.add_item(obj)
+            return
+        target = self._status_list(obj)
+        if isinstance(obj, Perk) and obj.instant:
+            raise ValueError(f"\"{obj.name}\" is an instant perk : its gain_impacts are applied, but it isn't stored")
+        if self.has(obj):
+            raise ValueError(f"The character already has this object : \"{obj.name}\"")
+        target.append(obj)
+        self._on_change()
+
+    def remove(self, obj) -> None:
+        """Takes an item or a status away from the character, wherever it is. It is only the bookkeeping : the discard
+        condition and effect are handled by the game state.
+
+        :param obj: The object taken away
+        :type obj: :class:`environment.status.Status`
+
+        :raises TypeError: If the object isn't an item or one of the kinds of :data:`STATUS_LISTS`
+        :raises ValueError: If the character doesn't have the object
+        """
+        places = (self.inventory, self.storage) if isinstance(obj, Item) else (self._status_list(obj),)
+        if not self.has(obj):
+            raise ValueError(f"The character doesn't have this object : \"{obj.name}\"")
+        was_active = id(obj) in self._active_ids
+        for place in places:
+            place[:] = [owned for owned in place if owned is not obj]
+        for slot, item in self.slots.items():
+            if item is obj:
+                self.slots[slot] = None
+        if was_active:
+            self._on_change()
+
     def active_passives(self, kind:type[Passive] = Passive) -> list[Passive]:
         """Returns the passive effects that currently count for the character :
 
@@ -188,16 +330,13 @@ class Character():
             those of the carried items (in the order of the inventory), then those of the other statuses
         :rtype: list[:class:`environment.passives.Passive`]
         """
-        carried = [item for item in self.inventory if item.passive_scope == PassiveScope.CARRIED]
-        sources = self.equipped_items() + carried + self.injuries + self.curses + self.spells + self.allies + self.perks
-        return [passive for source in sources for passive in source.passives if isinstance(passive, kind)]
+        return [passive for source in self.active_statuses() for passive in source.passives if isinstance(passive, kind)]
 
     def stat(self, name:StatName) -> int:
         """Returns the value of a stat that counts in the game : the character's own value (``current_stats``) plus the
-        :class:`environment.passives.StatBonus` of every equipped item.
+        :class:`environment.passives.StatBonus` of every active item and status (see :meth:`active_statuses`).
 
-        The value is computed at each call and never stored, so equipping or unequipping an item changes it directly,
-        with nothing to undo. Ex : with STR 7 and an equipped item giving +1 STR, ``stat(StatName.STR)`` returns 8.
+        Ex : with STR 7 and an equipped item giving +1 STR, ``stat(StatName.STR)`` returns 8.
 
         :param name: The stat to read
         :type name: :class:`environment.types.StatName`
@@ -206,7 +345,7 @@ class Character():
         :rtype: int
         """
         own = getattr(self.current_stats, name.value)
-        return own + sum(bonus.amount for bonus in self.active_passives(StatBonus) if bonus.stat == name)
+        return own + self._stat_bonus.get(name, 0)
 
     def max_stat(self, name:StatName) -> int:
         """Returns the maximum of a stat that counts in the game, passive effects included.
@@ -233,8 +372,8 @@ class Character():
         #        the floor of 1 aren't documented anywhere : they have to be checked in the game.
         if name not in STATS_WITH_MAXIMUM:
             raise NonValidStat(f"{name.value} has no maximum (only {', '.join(sorted(s.value for s in STATS_WITH_MAXIMUM))} do)")
-        flat = self.max_stats[name] + sum(bonus.amount for bonus in self.active_passives(MaxStatBonus) if bonus.stat == name)
-        percent = sum(bonus.percent for bonus in self.active_passives(MaxStatPercentBonus) if bonus.stat == name)
+        flat = self.max_stats[name] + self._max_flat.get(name, 0)
+        percent = self._max_percent.get(name, 0)
         return max(1, flat * (100 + percent) // 100)
 
     def change_stat(self, name:StatName, amount:int) -> None:
@@ -268,20 +407,17 @@ class Character():
     @property
     def inventory_size(self) -> int:
         """Number of places in the inventory : :data:`BASE_INVENTORY_SIZE` plus the
-        :class:`environment.passives.InventoryBonus` of every equipped item (ex : a backpack).
-
-        It is computed at each read, like :meth:`stat`.
+        :class:`environment.passives.InventoryBonus` of every active item and status (ex : a backpack).
 
         :rtype: int
         """
-        return BASE_INVENTORY_SIZE + sum(bonus.places for bonus in self.active_passives(InventoryBonus))
+        return BASE_INVENTORY_SIZE + self._inventory_bonus
 
     def equip(self, item):
         """Equips an item of the inventory in its slot (see :attr:`environment.items.Item.slot`).
 
         The item leaves the inventory. If another item was already equipped in that slot, it goes back to the
-        inventory, at the place of the item equipped. The stat bonuses of the items need no change here : they are
-        computed by :meth:`stat` from the items equipped. If the new item lowers a maximum below the current value,
+        inventory, at the place of the item equipped. If the new item lowers a maximum below the current value,
         the current value is lowered to it (see :meth:`cap_stats_to_max`).
 
         If the item that goes back to the inventory gave inventory places (ex : a backpack), the inventory can end up
@@ -309,10 +445,8 @@ class Character():
             # The previous item takes the place of the equipped one in the inventory
             self.inventory[inv_index] = previous_item
         self.slots[item.slot] = item
-        # The new item can lower the maximum Stamina or Reason (ex : a mask giving -4 max Stamina)
-        self.cap_stats_to_max()
-        # The item unequipped can have given inventory places (ex : a backpack)
-        self.send_overflow_to_storage()
+        # The items can change a maximum (ex : a mask giving -4 max Stamina) or the inventory places (ex : a backpack)
+        self._on_change()
 
     @property
     def inventory_is_full(self) -> bool:
@@ -332,12 +466,22 @@ class Character():
 
         :return: True if the item went to the inventory, False if it went to the storage
         :rtype: bool
+
+        :raises ValueError: If the character already has this very item (two identical items are accepted)
         """
+        if self.has(item):
+            raise ValueError(f"The character already has this object : \"{item.name}\"")
         if self.inventory_is_full:
             self.storage.append(item)
             return False
         self.inventory.append(item)
+        self._carried_changed(item)
         return True
+
+    def _carried_changed(self, item) -> None:
+        """Called after an item enters or leaves the inventory : only a ``CARRIED`` item changes what is active."""
+        if item.passive_scope == PassiveScope.CARRIED:
+            self._on_change()
 
     def send_overflow_to_storage(self) -> None:
         """Sends the last items of the inventory to the storage while the inventory holds more items than its places
@@ -345,7 +489,10 @@ class Character():
         """
         # TODO : Which items the game sends to the storage in this case isn't documented (the last ones are assumed).
         while len(self.inventory) > self.inventory_size:
-            self.storage.append(self.inventory.pop())
+            item = self.inventory.pop()
+            self.storage.append(item)
+            if item.passive_scope == PassiveScope.CARRIED:
+                self._refresh()
 
     def send_storage(self,item):
         # TODO : Change or add another Error to be more explicit than "ItemError"
@@ -360,6 +507,7 @@ class Character():
             raise ItemError(f"\"{item.name}\" isn't in the inventory")
         self.inventory.remove(item)
         self.storage.append(item)
+        self._carried_changed(item)
 
     def transfer_to_inventory(self, item):
         """Sends an item from the character's storage to its inventory.
@@ -375,6 +523,7 @@ class Character():
             raise ItemError(f"\"{item.name}\" can't go to the inventory : it is full ({self.inventory_size} places)")
         self.storage.remove(item)
         self.inventory.append(item)
+        self._carried_changed(item)
 
 if __name__ == "__main__" :
     stats = Stats(7,8,5,9,6,3,4,21)
