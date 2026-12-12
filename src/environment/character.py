@@ -1,9 +1,15 @@
 #TODO : Add tests for the Stats class.
 
-from environment.conditions import Ally, Curse, Injury, Perk, Spell
+from environment.conditions import Ally, Background, Curse, Injury, Perk, Spell
 from environment.items import Item
-from environment.passives import InventoryBonus, MaxStatBonus, MaxStatPercentBonus, Passive, StatBonus
-from environment.types import STATS_WITH_MAXIMUM, PassiveScope, StatName, Stats, Trigger
+from environment.passives import InventoryBonus, MaxStatBonus, MaxStatOverride, MaxStatPercentBonus, Passive, StatBonus
+from environment.types import STATS_WITH_MAXIMUM, Gender, PassiveScope, StatName, Stats, Trigger
+
+BASE_LEVEL_UP_EXP = 100
+"""Experience needed to level up for most characters."""
+
+MAX_DOOM = 100
+"""Highest value of Doom : the run is over when it is reached."""
 
 BASE_INVENTORY_SIZE = 4
 """Number of places in the inventory of a character, before any bonus (ex : a backpack)."""
@@ -32,9 +38,9 @@ class Character():
     ``brut_stats`` keeps the stats given at the creation of the character. Changing the :class:`environment.types.Stats`
     object given afterwards doesn't change the character.
 
-    Stamina and Reason also have a maximum (see :data:`environment.types.STATS_WITH_MAXIMUM`). ``max_stats`` holds the
-    character's own maximums, which start at the stats given and can change for good (ex : a spell costing 1 max
-    Stamina). The maximum that counts, passive effects included, is given by :meth:`max_stat`.
+    Stamina and Reason also have a maximum (see :data:`environment.types.STATS_WITH_MAXIMUM`) : the value in
+    ``brut_stats``, changed by the passive effects (see :meth:`max_stat`). A change for the whole run is a status that is
+    never removed.
 
     The passive effects of the character's items and statuses (see :mod:`environment.passives`) are never applied to its
     own values. Their totals are stored apart, and rebuilt from scratch each time what the character has changes : there
@@ -52,12 +58,6 @@ class Character():
     :param cigarettes: Number of cigarettes possessed by the character. Cigarettes are consumable items the character
         can use to gain a temporary bonus (which then turns into a malus). Defaults to 0.
     :type cigarettes: int, optional
-
-    :param in_combat: Indicates if the character is currently in combat. Defaults to False.
-    :type in_combat: bool, optional
-
-    :param is_dead: Indicates if the character is dead. Defaults to False.
-    :type is_dead: bool, optional
 
     :param allies: Allies possessed by the character. These allies can be used in combat or during the game for
         different buffs/debuffs. Defaults to a new empty list.
@@ -97,16 +97,39 @@ class Character():
     :type id: int, optional
 
     :raises ItemError: If ``slots`` has a key that isn't one of :data:`SLOTS`, or an item put in a slot it doesn't go in
-    :raises ValueError: If ``bullets`` or ``cigarettes`` is negative
+    :param exp: Experience of the character. It is spent to level up (see :meth:`can_level_up`) and in some events.
+        Defaults to 0.
+    :type exp: int, optional
+
+    :param funds: Money of the character. Defaults to 0.
+    :type funds: int, optional
+
+    :param level: Level of the character. Defaults to 1.
+    :type level: int, optional
+
+    :param level_up_exp: Experience needed to level up for this character (ex : 140 for one character instead of
+        :data:`BASE_LEVEL_UP_EXP`). It can be changed directly during the run. Defaults to :data:`BASE_LEVEL_UP_EXP`.
+    :type level_up_exp: int, optional
+
+    :param background: Background of the character, chosen at the start of the run (see
+        :class:`environment.conditions.Background`). None if it has none. Defaults to None.
+    :type background: :class:`environment.conditions.Background`, optional
+
+    :param gender: Gender of the character, which some enemies treat differently. None if it doesn't matter.
+        Defaults to None.
+    :type gender: :class:`environment.types.Gender`, optional
+
+    :raises ValueError: If ``bullets``, ``cigarettes``, ``exp`` or ``funds`` is negative, or if ``level`` or
+        ``level_up_exp`` isn't positive
     """
 
-    def __init__(self,stats:Stats, bullets:int=0, cigarettes:int=0, in_combat:bool = False, is_dead:bool = False, allies:list = None, curses:list = None,
+    def __init__(self,stats:Stats, bullets:int=0, cigarettes:int=0, allies:list = None, curses:list = None,
                 injuries:list = None, perks:list = None, slots:dict = None, spells:list = None, storage:list = None, inventory:list = None,
-                id:int|None = None) -> None:
+                id:int|None = None, exp:int = 0, funds:int = 0, level:int = 1, level_up_exp:int = BASE_LEVEL_UP_EXP,
+                gender:Gender|None = None, background:Background|None = None) -> None:
         self.id = id
         self.current_stats = Stats(**vars(stats))
         self.brut_stats = Stats(**vars(stats))
-        self.max_stats = {stat: getattr(stats, stat.value) for stat in STATS_WITH_MAXIMUM}
         self.slots = {slot: None for slot in SLOTS}
         for slot, item in (slots or {}).items():
             if slot not in SLOTS:
@@ -115,6 +138,14 @@ class Character():
                 raise ItemError(f"\"{item.name}\" goes in the slot \"{item.slot}\", not in \"{slot}\"")
             self.slots[slot] = item
         self.bullets = bullets
+        self.exp = exp
+        self.funds = funds
+        if level <= 0 or level_up_exp <= 0:
+            raise ValueError(f"Character error : level and level_up_exp must be positive, not {level} and {level_up_exp}")
+        self.level = level
+        self.level_up_exp = level_up_exp
+        self.gender = gender
+        self.background = background
         self.cigarettes = cigarettes
         self.allies = list(allies or [])
         self.curses = list(curses or [])
@@ -123,9 +154,9 @@ class Character():
         self.spells = list(spells or [])
         self.inventory = list(inventory or [])
         self.storage = list(storage or [])
-        self.in_combat = in_combat
-        self.is_dead = is_dead
         self._refresh()
+        # What the character starts with can lower a maximum (ex : a background giving -3 max Stamina)
+        self.cap_stats_to_max()
 
     @property
     def bullets(self) -> int:
@@ -157,6 +188,45 @@ class Character():
             raise ValueError(f"Character error : the number of cigarettes can't be negative, not {n}")
         self._cigarettes = n
 
+    @property
+    def exp(self) -> int:
+        """Experience of the character, used as a currency : spent to level up and in some events. Every new value is
+        checked before being stored.
+
+        :raises ValueError: If the new experience is negative
+        :rtype: int
+        """
+        return self._exp
+
+    @exp.setter
+    def exp(self, n:int) -> None:
+        if n < 0:
+            raise ValueError(f"Character error : the experience can't be negative, not {n}")
+        self._exp = n
+
+    @property
+    def funds(self) -> int:
+        """Money of the character. Every new value is checked before being stored.
+
+        :raises ValueError: If the new amount of funds is negative
+        :rtype: int
+        """
+        return self._funds
+
+    @funds.setter
+    def funds(self, n:int) -> None:
+        if n < 0:
+            raise ValueError(f"Character error : the funds can't be negative, not {n}")
+        self._funds = n
+
+    def can_level_up(self) -> bool:
+        """Checks if the character has enough experience to level up, so that the option can be offered to the player
+        (leveling up is never forced, and can be done later).
+
+        :rtype: bool
+        """
+        return self.exp >= self.level_up_exp
+
     def is_empty_slot(self, slot):
         """Checks if a specific slot of the character is empty.
 
@@ -183,13 +253,15 @@ class Character():
     def active_statuses(self) -> list:
         """Returns everything whose passive effects and rules currently count : the equipped items, the items of the
         inventory whose scope is :attr:`environment.types.PassiveScope.CARRIED`, and every injury, curse, spell, ally
-        and perk. The items of the storage never count.
+        and perk, and the background. The items of the storage never count.
 
         :return: The active items and statuses
         :rtype: list[:class:`environment.status.Status`]
         """
         carried = [item for item in self.inventory if item.passive_scope == PassiveScope.CARRIED]
-        return self.equipped_items() + carried + self.injuries + self.curses + self.spells + self.allies + self.perks
+        background = [self.background] if self.background is not None else []
+        return (self.equipped_items() + carried + self.injuries + self.curses + self.spells + self.allies + self.perks
+                + background)
 
     def _refresh(self) -> None:
         """Rebuilds what is stored about the active statuses : the totals of their passive effects, and which of them
@@ -197,7 +269,7 @@ class Character():
         """
         active = self.active_statuses()
         self._active_ids = {id(status) for status in active}
-        self._stat_bonus, self._max_flat, self._max_percent = {}, {}, {}
+        self._stat_bonus, self._max_bonus, self._max_override = {}, {}, {}
         self._inventory_bonus = 0
         self._reacting = {}
         for status in active:
@@ -205,9 +277,13 @@ class Character():
                 if isinstance(passive, StatBonus):
                     self._stat_bonus[passive.stat] = self._stat_bonus.get(passive.stat, 0) + passive.amount
                 elif isinstance(passive, MaxStatBonus):
-                    self._max_flat[passive.stat] = self._max_flat.get(passive.stat, 0) + passive.amount
+                    self._max_bonus[passive.stat] = self._max_bonus.get(passive.stat, 0) + passive.amount
                 elif isinstance(passive, MaxStatPercentBonus):
-                    self._max_percent[passive.stat] = self._max_percent.get(passive.stat, 0) + passive.percent
+                    # int() drops the decimals : -10% of 17 removes 1, not 1.7
+                    change = int(getattr(self.brut_stats, passive.stat.value) * passive.percent / 100)
+                    self._max_bonus[passive.stat] = self._max_bonus.get(passive.stat, 0) + change
+                elif isinstance(passive, MaxStatOverride):
+                    self._max_override[passive.stat] = min(passive.value, self._max_override.get(passive.stat, passive.value))
                 elif isinstance(passive, InventoryBonus):
                     self._inventory_bonus += passive.places
             for trigger in status.rules_by_trigger:
@@ -245,6 +321,15 @@ class Character():
             if id(status) in self._active_ids:
                 status.react_to(trigger, state)
 
+    def owned(self) -> list:
+        """Returns every item and status the character has, wherever it is : equipped, inventory, storage, then the
+        lists of statuses.
+
+        :rtype: list[:class:`environment.status.Status`]
+        """
+        lists = [self.inventory, self.storage] + [getattr(self, name) for name in STATUS_LISTS.values()]
+        return self.equipped_items() + [owned for place in lists for owned in place]
+
     def has(self, obj) -> bool:
         """Checks if the character has an object, wherever it is (equipped, inventory, storage or status lists).
 
@@ -253,9 +338,7 @@ class Character():
 
         :rtype: bool
         """
-        places = [self.equipped_items(), self.inventory, self.storage]
-        places += [getattr(self, name) for name in STATUS_LISTS.values()]
-        return any(obj is owned for place in places for owned in place)
+        return any(obj is owned for owned in self.owned())
 
     def _status_list(self, obj) -> list:
         """Returns the list in which a status goes, according to its class (see :data:`STATUS_LISTS`).
@@ -350,15 +433,20 @@ class Character():
     def max_stat(self, name:StatName) -> int:
         """Returns the maximum of a stat that counts in the game, passive effects included.
 
-        The order of calculation is :
+        It is the value at the start of the run (``brut_stats``), plus :
 
-        1. the character's own maximum (``max_stats``) ;
-        2. plus the flat bonuses (:class:`environment.passives.MaxStatBonus`) ;
-        3. then the sum of the percentages (:class:`environment.passives.MaxStatPercentBonus`) applied to that total,
-           rounded down. The result is never below 1.
+        - each flat bonus (:class:`environment.passives.MaxStatBonus`) ;
+        - each percentage (:class:`environment.passives.MaxStatPercentBonus`), always of the value at the start of the
+          run. Each one is rounded down separately : -10% of 17 removes 1 (not 1.7), which gives 16.
 
-        Ex : own max STA 10, an item giving -4 max STA, two injuries giving -10% max STA each :
-        (10 - 4) x (100 - 20) / 100 = 4.8, rounded down to 4.
+        There is no floor : the maximum can go to 0 or below, which kills the character at its next visit (see
+        :meth:`environment.gamestate.GameState.visit`).
+
+        If a status fixes the maximum (:class:`environment.passives.MaxStatOverride`), all of this is ignored and the
+        fixed value is returned (the lowest one if there are several).
+
+        Ex : 17 STA at the start, an item giving -4 max STA, two injuries giving -10% max STA each :
+        17 - 4 - 1 - 1 = 11.
 
         :param name: The stat whose maximum is read : Stamina or Reason
         :type name: :class:`environment.types.StatName`
@@ -368,19 +456,17 @@ class Character():
 
         :raises NonValidStat: If the stat has no maximum (see :data:`environment.types.STATS_WITH_MAXIMUM`)
         """
-        # TODO : The order of calculation, the stacking of the percentages (summed, not multiplied), the rounding and
-        #        the floor of 1 aren't documented anywhere : they have to be checked in the game.
         if name not in STATS_WITH_MAXIMUM:
             raise NonValidStat(f"{name.value} has no maximum (only {', '.join(sorted(s.value for s in STATS_WITH_MAXIMUM))} do)")
-        flat = self.max_stats[name] + self._max_flat.get(name, 0)
-        percent = self._max_percent.get(name, 0)
-        return max(1, flat * (100 + percent) // 100)
+        if name in self._max_override:
+            return self._max_override[name]
+        return getattr(self.brut_stats, name.value) + self._max_bonus.get(name, 0)
 
     def change_stat(self, name:StatName, amount:int) -> None:
         """Changes the current value of a stat. Every change of a current stat should go through this method.
 
         Stamina and Reason can't go above their maximum (see :meth:`max_stat`). There is no floor : they can go below 0
-        (ex : in Last Stand). It only changes the value : triggers and death are handled by the game state.
+        (ex : in Last Stand). Doom stays between 0 and :data:`MAX_DOOM`. It only changes the value : triggers and death are handled by the game state.
 
         :param name: The stat to change
         :type name: :class:`environment.types.StatName`
@@ -391,6 +477,8 @@ class Character():
         value = getattr(self.current_stats, name.value) + amount
         if name in STATS_WITH_MAXIMUM:
             value = min(value, self.max_stat(name))
+        elif name == StatName.DOOM:
+            value = min(max(value, 0), MAX_DOOM)
         setattr(self.current_stats, name.value, value)
 
     def cap_stats_to_max(self) -> None:

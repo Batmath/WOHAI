@@ -43,8 +43,9 @@ class Item(Usable):
     :param throw_damage: Damage dealt when the item is thrown. ``None`` if the item cannot be thrown. Defaults to None.
     :type throw_damage: int, optional
 
-    :param traits: List of the item's traits. Defaults to an empty list.
-    :type traits: list[str], optional
+    :param tags: Labels of the item, that conditions can test (ex : ``{"ILLICIT"}`` for an item that can only be sold
+        with the Yakuza Card). Defaults to a new empty set.
+    :type tags: set[str], optional
 
     :param usable: Indicates if the item can be used outside of combat. Defaults to False.
     :type usable: bool, optional
@@ -74,17 +75,16 @@ class Item(Usable):
 
     def __init__(self, name, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, use_condition:Condition|None = None, use_effect:Effect|None = None,
-                 sell_price:int|None = None, throw_damage:int|None = None, traits:list[str]|None = None, usable:bool = False,
+                 sell_price:int|None = None, throw_damage:int|None = None, usable:bool = False,
                  usable_combat:bool = False, slot:str|None = None, discardable:bool = True,
-                 passives:list[Passive]|None = None, passive_scope:PassiveScope = PassiveScope.EQUIPPED):
+                 passives:list[Passive]|None = None, passive_scope:PassiveScope = PassiveScope.EQUIPPED, tags:set[str]|None = None):
 
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, use_condition=use_condition, use_effect=use_effect,
-                         passives=passives)
+                         passives=passives, tags=tags)
         
         self.sell_price = sell_price
         self.throw_damage = throw_damage
-        self.traits = traits if traits is not None else []
         self.usable = usable
         self.usable_combat = usable_combat
         self.slot = slot
@@ -145,7 +145,7 @@ class Weapon(Item):
     :param melee_damage: Damage dealt by the weapon in melee.
     :type melee_damage: int
 
-    :param damage_type: Type of the damage dealt by the weapon (sharp, blunt or firearm).
+    :param damage_type: Type of the damage dealt by the weapon (ex : sharp, blunt, firearm).
     :type damage_type: :class:`environment.types.DamageType`
 
     :param melee_damage_stat: Stat the melee damage depends on.
@@ -195,16 +195,16 @@ class Weapon(Item):
     """
     def __init__(self,  name, melee_damage:int,  damage_type:DamageType, melee_damage_stat:StatName, handed:int, hit_chance:int, speed:int,
                  rules:list[Rule]|None = None, discard_condition:Condition|None = None, discard_effect:Effect|None = None,
-                 use_condition:Condition|None = None, use_effect:Effect|None = None, traits:list[str]|None = None,
+                 use_condition:Condition|None = None, use_effect:Effect|None = None,
                  firing_damage:int|None = None, firing_damage_stat:StatName|None = None, sell_price:int|None = None, throw_damage:int|None = 0,
                  usable:bool = False, usable_combat:bool = False, slot:str|None = "A", fast_equip:bool = False,
                  discardable:bool = True, passives:list[Passive]|None = None,
-                 passive_scope:PassiveScope = PassiveScope.EQUIPPED):
+                 passive_scope:PassiveScope = PassiveScope.EQUIPPED, tags:set[str]|None = None):
 
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          use_condition=use_condition, use_effect=use_effect, sell_price=sell_price,
-                         throw_damage=throw_damage, traits=traits, usable=usable, usable_combat=usable_combat,
-                         slot=slot, discardable=discardable, passives=passives, passive_scope=passive_scope)
+                         throw_damage=throw_damage, usable=usable, usable_combat=usable_combat,
+                         slot=slot, discardable=discardable, passives=passives, passive_scope=passive_scope, tags=tags)
 
         if not isinstance(damage_type, DamageType):
             raise TypeError(f"Weapon error : damage_type must be a DamageType (ex : DamageType.SHARP), "

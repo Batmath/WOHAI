@@ -43,9 +43,9 @@ class Injury(Status):
     :type passives: list[:class:`environment.passives.Passive`], optional
     """
     def __init__(self, severity:int, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
-                 discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None):
+                 discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
-                         discardable=discardable, passives=passives)
+                         discardable=discardable, passives=passives, tags=tags)
         self.severity = severity
 
 class Curse(Status):
@@ -76,9 +76,9 @@ class Curse(Status):
     :type passives: list[:class:`environment.passives.Passive`], optional
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
-                 discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None):
+                 discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
-                         discardable=discardable, passives=passives)
+                         discardable=discardable, passives=passives, tags=tags)
 
 class Spell(Usable):
     """
@@ -118,10 +118,10 @@ class Spell(Usable):
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, use_condition:Condition|None = None, use_effect:Effect|None = None,
-                 reason_cost:int=0, discardable:bool = True, passives:list[Passive]|None = None):
+                 reason_cost:int=0, discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, use_condition=use_condition, use_effect=use_effect,
-                         passives=passives)
+                         passives=passives, tags=tags)
         self.reason_cost = reason_cost
 
 class Ally(Usable):
@@ -159,10 +159,10 @@ class Ally(Usable):
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, use_condition:Condition|None = None, use_effect:Effect|None = None,
-                 discardable:bool = True, passives:list[Passive]|None = None):
+                 discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, use_condition=use_condition, use_effect=use_effect,
-                         passives=passives)
+                         passives=passives, tags=tags)
 
 class Perk(Status):
     """
@@ -199,11 +199,11 @@ class Perk(Status):
 
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, discardable:bool = False, passives:list[Passive]|None = None,
-                 specific_character:int|None = None, instant:bool = False, gain_impacts:list["Impact"]|None = None):
+                 specific_character:int|None = None, instant:bool = False, gain_impacts:list["Impact"]|None = None, tags:set[str]|None = None):
         if instant and (passives or rules):
             raise ValueError(f"Perk error : \"{name}\" is instant, so it can't have passives or rules")
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
-                         discardable=discardable, passives=passives)
+                         discardable=discardable, passives=passives, tags=tags)
         self.specific_character = specific_character
         self.instant = instant
         self.gain_impacts = gain_impacts if gain_impacts is not None else []
@@ -225,6 +225,26 @@ class Perk(Status):
         if self.specific_character is not None and not all_perks and self.specific_character != character.id:
             return False
         return all(perk.name != self.name for perk in character.perks)
+
+class Background(Status):
+    """
+    The background of the character, chosen at the start of a run. It lasts the whole run and can't be discarded.
+
+    A background is written as data, with what every status already has : ``passives`` for lasting changes (ex : +20
+    maximum Stamina), ``rules`` for reactions, including to what is about to happen (ex : cancelling any recovery of
+    Stamina and Reason, see :meth:`environment.gamestate.GameState.change_stat`), and ``start_impacts`` for what is
+    given once, when the run starts (ex : +133 experience, double funds).
+
+    The other parameters are those of :class:`environment.status.Status`.
+
+    :param start_impacts: Changes applied once, when the run starts. Defaults to a new empty list.
+    :type start_impacts: list[:class:`environment.modifiers.Impact`], optional
+    """
+
+    def __init__(self, name:str, rules:list[Rule]|None = None, passives:list[Passive]|None = None,
+                 start_impacts:list["Impact"]|None = None, tags:set[str]|None = None):
+        super().__init__(name, rules=rules, discardable=False, passives=passives, tags=tags)
+        self.start_impacts = list(start_impacts or [])
 
 class God():
     """

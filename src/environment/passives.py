@@ -90,8 +90,8 @@ class MaxStatBonus(Passive):
 class MaxStatPercentBonus(Passive):
     """
     A bonus (or a malus, if negative) in percent to the maximum of one of the character's stats, for as long as its
-    owner counts (ex : an injury lowering the maximum Stamina by 10%). The percentages are applied after the flat
-    bonuses (see :meth:`environment.character.Character.max_stat`).
+    owner counts (ex : an injury lowering the maximum Stamina by 10%). It is a percentage of the value
+    at the start of the run (see :meth:`environment.character.Character.max_stat`).
 
     Ex : ``MaxStatPercentBonus(-10, StatName.STA)`` lowers the maximum Stamina by 10%.
 
@@ -111,6 +111,32 @@ class MaxStatPercentBonus(Passive):
         :rtype: str
         """
         return "{:+d}% max {}".format(self.percent, self.stat.value)
+
+
+@dataclass(frozen=True)
+class MaxStatOverride(Passive):
+    """
+    Fixes the maximum of one of the character's stats, for as long as its owner counts : every other change of this
+    maximum is ignored (see :meth:`environment.character.Character.max_stat`).
+
+    Ex : ``MaxStatOverride(8, StatName.STA)`` fixes the maximum Stamina at 8, even with an injury lowering it by 10%.
+
+    :param value: The maximum of the stat.
+    :type value: int
+
+    :param stat: The stat concerned.
+    :type stat: :class:`environment.types.StatName`
+    """
+    value: int
+    stat: StatName
+
+    def describe(self) -> str:
+        """Returns the stat and its fixed maximum.
+
+        :return: Ex : ``max STA fixed at 8``
+        :rtype: str
+        """
+        return f"max {self.stat.value} fixed at {self.value}"
 
 
 @dataclass(frozen=True)

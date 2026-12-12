@@ -19,7 +19,7 @@ class StatName(Enum):
 
     Use it whenever a stat has to be referenced instead of a raw string (e.g. ``StatName.REA`` rather
     than ``"REA"``), so that a typo raises an error immediately instead of silently targeting a stat
-    that doesn't exist. It is used by :class:`environment.modifiers.StatChange` to indicate which stat is
+    that doesn't exist. It is used by :func:`environment.modifiers.stat_change` to indicate which stat is
     changed, and by :class:`environment.items.Weapon` to indicate which stat a weapon's damage depends on.
 
     Each member's value is the name of the matching field of :class:`environment.types.Stats`, so the
@@ -47,8 +47,15 @@ class Trigger(Enum):
     :class:`environment.status.Rule` to indicate when its effect is applied, and as the key of the rules of a
     :class:`environment.status.Triggerable` (see :meth:`environment.status.Triggerable.react_to`).
 
-    Members : ``ON_HIT``, ``ON_DAMAGE``, ``END_TURN``, ``ON_INVESTIGATION``, ``ON_STAMINA_ZERO`` and ``ON_REASON_ZERO``
-    (the current Stamina or Reason falls to 0 or below, in or out of combat, whether or not the character dies from it).
+    Members :
+
+    - ``ON_HIT``, ``ON_DAMAGE``, ``END_TURN``, ``ON_INVESTIGATION``.
+    - ``ON_STAMINA_ZERO`` and ``ON_REASON_ZERO`` : the current Stamina or Reason falls to 0 or below, in or out of
+      combat, whether or not the character dies from it.
+    - Triggers announcing something about to happen, whose details are in ``state.context`` and can be modified by the
+      rules before it is applied (see :mod:`environment.gamestate`) : ``BEFORE_STAT_CHANGE`` (a current stat is about to
+      change), ``BEFORE_CHECK_RESOLVED`` (the result of an event skill check is about to be used) and ``ON_GAIN`` (an item
+      or status was just gained, and can be taken back).
     """
     ON_HIT = "on-hit"
     ON_DAMAGE = "on-damage"
@@ -56,6 +63,9 @@ class Trigger(Enum):
     ON_INVESTIGATION = "on-investigation"
     ON_STAMINA_ZERO = "on-stamina-zero"
     ON_REASON_ZERO = "on-reason-zero"
+    BEFORE_STAT_CHANGE = "before-stat-change"
+    BEFORE_CHECK_RESOLVED = "before-check-resolved"
+    ON_GAIN = "on-gain"
 
 class DamageType(Enum):
     """
@@ -83,6 +93,26 @@ class DamageTarget(Enum):
     REA = "rea"
     ALL = "all"
     DOOM = "doom"
+
+class Gender(Enum):
+    """
+    Enumeration of the genders of the playable characters. Some enemies treat them differently (ex : an attack lowering
+    Stamina against some characters, and both Stamina and Reason against others).
+
+    Members : ``MALE`` and ``FEMALE``.
+    """
+    MALE = "male"
+    FEMALE = "female"
+
+class Timeline(Enum):
+    """
+    Enumeration of the timelines of the game. Some mysteries have a different route, events and endings in each
+    (see :class:`environment.mystery.Mystery`).
+
+    Members : ``A`` and ``B``.
+    """
+    A = "A"
+    B = "B"
 
 class EnemyType(Enum):
     """

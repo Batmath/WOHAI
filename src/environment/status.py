@@ -7,7 +7,7 @@ For now :
   if this condition is met, apply this effect".
 - :class:`Triggerable` : an element that can be triggered. It owns any number of rules, sorted by trigger, and
   reacts to a moment of the game with :meth:`Triggerable.react_to`.
-- :class:`Status` : a :class:`Triggerable` with a name (some things may be added down the line, but for now, Status).
+- :class:`Status` : a :class:`Triggerable` with a name, that can be discarded and can have passive effects.
 - :class:`Usable` : a :class:`Status` that the player can use. Items, spells and allies are usable.
 - Injuries are specific statuses with a severity (they can be healed).
 - Curses are statuses (for now indistinguishable from statuses, but it may change).
@@ -68,12 +68,12 @@ class Rule():
 
 class Triggerable():
     """
-    Base class of the elements of the game that can be triggered (statuses, and anything else that has to
-    react to the moments of the game).
+    Base class of everything that reacts to the moments of the game : statuses, but also elements without a name, like
+    the rules of a mystery.
 
-    A triggerable element owns any number of :class:`Rule`. They are given as a list, and sorted once, at creation,
-    in the dictionary :attr:`rules_by_trigger` : each key is a :class:`environment.types.Trigger`, and its value is the list of
-    the element's rules for that trigger, in the order they were given. A trigger with no rule isn't a key.
+    A triggerable element owns any number of :class:`Rule`. They are given as a list, and sorted once, at creation, in
+    the dictionary :attr:`rules_by_trigger` : each key is a :class:`environment.types.Trigger`, and its value is the
+    list of the element's rules for that trigger, in the order they were given. A trigger with no rule isn't a key.
 
     Ex : an element created with ``[Rule(ON_HIT, heal), Rule(END_TURN, lose_reason), Rule(END_TURN, gain_doom, is_night)]``
     has ``rules_by_trigger == {Trigger.ON_HIT: [heal rule], Trigger.END_TURN: [lose_reason rule, gain_doom rule]}``.
@@ -81,39 +81,18 @@ class Triggerable():
     When a moment of the game happens, :meth:`react_to` goes directly to the rules of that trigger, without looking
     at the other ones.
 
-    Discarding works as follows : if ``discardable`` is False, the element can never be discarded. Otherwise, it can
-    be discarded if ``discard_condition`` is met, or at any time if there is no discard condition.
-
     :param rules: Rules of the element. Defaults to a new empty list.
     :type rules: list[:class:`Rule`], optional
 
-    :param discard_condition: Condition that has to be met for the element to be discarded. None if it can be
-        discarded at any time. Defaults to None.
-    :type discard_condition: :data:`environment.types.Condition`, optional
-
-    :param discard_effect: Effect applied when the element is discarded. None if discarding has no effect.
-        Defaults to None.
-    :type discard_effect: :data:`environment.types.Effect`, optional
-
-    :param discardable: Indicates if the element can be discarded at all. Defaults to True.
-    :type discardable: bool, optional
-
     :raises TypeError: If ``rules`` is neither a list nor None
     """
-    def __init__(self, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
-                 discard_effect:Effect|None = None, discardable:bool = True):
-        
+    def __init__(self, rules:list[Rule]|None = None):
         if rules is not None and not isinstance(rules, list):
             raise TypeError(f"Triggerable error : rules must be a list or None, not {type(rules).__name__}")
-        
         self.rules_by_trigger:dict[Trigger, list[Rule]] = {}
         for rule in rules or []:
             # setdefault : creates the key with an empty list if the trigger has no rule yet, then adds the rule to it
             self.rules_by_trigger.setdefault(rule.trigger, []).append(rule)
-        
-        self.discard_condition = discard_condition
-        self.discard_effect = discard_effect
-        self.discardable = discardable
 
     def react_to(self, trigger:Trigger, state) -> None:
         """Applies the element's rules for the moment of the game ``trigger``.
@@ -125,8 +104,6 @@ class Triggerable():
         Each of these rules is applied if its condition is met, in the order the rules were given. If the element
         has no rule for ``trigger``, nothing happens.
 
-        It is meant to be called by the game state on every status of the character, at each moment of the game.
-
         :param trigger: The moment of the game that is happening
         :type trigger: :class:`environment.types.Trigger`
 
@@ -137,11 +114,14 @@ class Triggerable():
             if rule.applies(state):
                 rule.effect(state)
 
+
 class Status(Triggerable):
     """
-    A :class:`Triggerable` with a name. It is the base class of the items, injuries, curses, spells and allies.
+    Base class of the items, injuries, curses, spells, allies and perks : a :class:`Triggerable` with a name, that can be
+    discarded and can have passive effects.
 
-    The parameters inherited from :class:`Triggerable` are described there.
+    Discarding works as follows : if ``discardable`` is False, the status can never be discarded. Otherwise, it can
+    be discarded if ``discard_condition`` is met, or at any time if there is no discard condition.
 
     :param name: Name of the status.
     :type name: str
@@ -153,7 +133,8 @@ class Status(Triggerable):
         discarded at any time. Defaults to None.
     :type discard_condition: :data:`environment.types.Condition`, optional
 
-    :param discard_effect: Effect applied when the status is discarded. Defaults to None.
+    :param discard_effect: Effect applied when the status is discarded. None if discarding has no effect.
+        Defaults to None.
     :type discard_effect: :data:`environment.types.Effect`, optional
 
     :param discardable: Indicates if the status can be discarded at all. Defaults to True.
@@ -164,11 +145,22 @@ class Status(Triggerable):
         only while it is equipped or carried (see :attr:`environment.items.Item.passive_scope`). Defaults to a new
         empty list.
     :type passives: list[:class:`environment.passives.Passive`], optional
+
+    :param tags: Labels of the status, that conditions can test (ex : ``{"HUMAN"}`` for an ally, read by a background
+        removing every human ally). Defaults to a new empty set.
+    :type tags: set[str], optional
+
+    :raises TypeError: If ``rules`` is neither a list nor None
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
-                 discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None) -> None:
-        super().__init__(rules, discard_condition, discard_effect, discardable)
+                 discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None,
+                 tags:set[str]|None = None) -> None:
+        super().__init__(rules)
+        self.tags = set(tags or ())
         self.name = name
+        self.discard_condition = discard_condition
+        self.discard_effect = discard_effect
+        self.discardable = discardable
         self.passives = passives if passives is not None else []
 
 class Usable(Status):
@@ -189,9 +181,9 @@ class Usable(Status):
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, discardable:bool = True,
                  use_condition:Condition|None = None, use_effect:Effect|None = None,
-                 passives:list[Passive]|None = None) -> None:
+                 passives:list[Passive]|None = None, tags:set[str]|None = None) -> None:
 
-        super().__init__(name, rules, discard_condition, discard_effect, discardable, passives)
+        super().__init__(name, rules, discard_condition, discard_effect, discardable, passives, tags)
         
         self.use_condition = use_condition
         self.use_effect = use_effect
