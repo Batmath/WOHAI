@@ -25,7 +25,7 @@ class EnemyAttack:
     player braces : ::
 
         EnemyAttack("Slash", damage=4, target=DamageTarget.STA, weight=1,
-                    telegraph="It raises its arm...", impacts=[ObjectChange(Injury(1, "Cut"), 1)],
+                    telegraph="It raises its arm...", impacts=[object_change(Injury(1, "Cut"), 1)],
                     impacts_condition=lambda state: not state.battle.is_bracing,
                     condition=lambda state: state.battle.turn >= 2)
 
@@ -112,8 +112,8 @@ class Drop:
 
     Ex : an item always dropped, and a better one dropped instead when the character has a perk : ::
 
-        Drop([ObjectChange(steak_knife, 1)], condition=lambda state: not has_pickpocket(state))
-        Drop([ObjectChange(army_knife, 1)], condition=has_pickpocket)
+        Drop([object_change(steak_knife, 1)], condition=lambda state: not has_pickpocket(state))
+        Drop([object_change(army_knife, 1)], condition=has_pickpocket)
 
     :param impacts: Changes when the drop happens (ex : an item given).
     :type impacts: list[:class:`environment.modifiers.Impact`]

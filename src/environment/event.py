@@ -22,7 +22,8 @@ How it is represented here : an event is a tree.
   (a single leaf included).
 - :class:`Choice` : a branch of the tree, a simple choice that always leads to the same scene. The same class
   is used for the fixed actions of a location.
-- :class:`CheckedChoice` : a branch whose result depends on a skill check : it leads to a success or a failure scene.
+- :class:`ConditionalChoice` : a branch with a success and a failure scene, decided by a condition (ex : enough
+  experience, a minimum of 8 in a stat). :class:`CheckedChoice` decides it by a skill check instead.
 - :class:`Event` : the event itself. Its name, what it is attached to (mystery, character, god), and its starting
   scene, the root of the tree.
 
@@ -31,9 +32,9 @@ The tree alternates between scenes and choices : ``Scene -> Choice -> Scene -> C
 Ex : ::
 
     leave  = Scene("You walk away.")
-    hurt   = Scene("You hurt your shoulder.", [StatChange(-1, StatName.STA)])
+    hurt   = Scene("You hurt your shoulder.", [stat_change(-1, StatName.STA)])
     stairs = Scene("The door gives way. A staircase goes down.", choices=[
-                 Choice("Go down", Scene("You go down the stairs.", [StatChange(-1, StatName.REA)])),
+                 Choice("Go down", Scene("You go down the stairs.", [stat_change(-1, StatName.REA)])),
                  Choice("Leave", leave),
              ])
     door   = Scene("You find a locked door.", choices=[
@@ -44,7 +45,7 @@ Ex : ::
 """
 import random
 
-from environment.modifiers import Impact, StatChange
+from environment.modifiers import Impact, stat_change
 from environment.status import ConditionsUnmet
 from environment.types import Condition, StatName
 
@@ -84,15 +85,15 @@ class Scene:
     picks one of them, which leads to another scene. Every scene, with everything below it, is a complete tree itself
     (a single leaf included), so the same code handles an event of any depth.
 
-    Ex : ``Scene("You feel stronger", [StatChange(2, StatName.STR)])`` (a leaf), or
+    Ex : ``Scene("You feel stronger", [stat_change(2, StatName.STR)])`` (a leaf), or
     ``Scene("A door blocks the way.", choices=[force, leave])`` (a scene that continues).
 
     :param text: Text displayed when the scene is reached.
     :type text: str
 
-    :param impacts: Changes applied when the scene is reached, each following the :class:`environment.modifiers.Impact`
-        interface : a :class:`environment.modifiers.StatChange` for a stat change, or an
-        :class:`environment.modifiers.ObjectChange` to give or remove an object (item, ally, curse, injury, spell).
+    :param impacts: Changes applied when the scene is reached, usually created with the functions of
+        :mod:`environment.modifiers` (ex : :func:`environment.modifiers.stat_change`,
+        :func:`environment.modifiers.object_change`).
         Defaults to a new empty list.
     :type impacts: list[:class:`environment.modifiers.Impact`], optional
 
@@ -121,9 +122,6 @@ class Scene:
 
         :param state: The current game state, which contains the character
         :type state: :class:`environment.gamestate.GameState`
-
-        :raises NotImplementedError: For now, since applying an impact needs the content of the game state
-            (see :meth:`environment.modifiers.Impact.apply`)
         """
         for impact in self.impacts:
             impact.apply(state)
@@ -249,16 +247,15 @@ class Choice:
     :param outcome: Scene reached when the player picks the choice.
     :type outcome: :class:`Scene`
 
-    :param cost: What the player pays to pick the choice (ex : Doom, money). Defaults to a new empty list.
-    :type cost: list[:class:`environment.modifiers.StatChange`], optional
+    :param cost: What the player pays to pick the choice (ex : Doom, money), before its outcome is decided. Defaults to
+        a new empty list.
+    :type cost: list[:class:`environment.modifiers.Impact`], optional
 
     :param condition: Condition that has to be met for the choice to be selected (ex : an item, a spell, an ally or a
         status owned, enough money, action unlocked). None if the choice can always be selected. Defaults to None.
     :type condition: :data:`environment.types.Condition`, optional
     """
-    # TODO : The payment of ``cost`` isn't implemented yet (it needs StatChange.apply, see environment.modifiers).
-
-    def __init__(self, text:str, outcome:Scene, cost:list[StatChange]|None = None, condition:Condition|None = None):
+    def __init__(self, text:str, outcome:Scene, cost:list[Impact]|None = None, condition:Condition|None = None):
         self.text = text
         self.outcome = outcome
         self.cost = cost if cost is not None else []
@@ -289,8 +286,8 @@ class Choice:
         It has the same parameters as :meth:`CheckedChoice.resolve`, so any choice can be resolved the same way.
         They aren't used by a simple choice.
 
-        It only decides the scene reached : it doesn't apply its impacts (see :meth:`Scene.apply`), and doesn't pay
-        the cost of the choice.
+        It only decides the scene reached : paying the cost and applying the scene is done by
+        :meth:`environment.gamestate.GameState.pick`.
 
         :param state: The current game state (unused by a simple choice)
         :type state: :class:`environment.gamestate.GameState`
@@ -327,32 +324,38 @@ class Choice:
         return self._format(0)
 
 
-class CheckedChoice(Choice):
+class ConditionalChoice(Choice):
     """
-    A choice whose result depends on a skill check : it leads to ``success`` or to ``failure``.
+    A choice with two possible outcomes, ``success`` and ``failure``, decided by a condition on the game state when the
+    choice is picked. The choice itself is never locked by it : the player can always pick it, and the condition only
+    decides what happens.
 
-    A skill check is a 1d12 roll against the checked stat of the character, plus the modifier of the location
-    (see :func:`skill_check_passes`). There is no difficulty specific to a choice : only the stat checked is given.
+    Ex : an option that needs 15 experience (with less, it fails), or a minimum of 8 in a stat : ::
 
-    The parameters shared with :class:`Choice` (``text``, ``cost``, ``condition``) are described there.
+        ConditionalChoice("Share your experience", check=lambda state: state.character.exp >= 15,
+                          success=Scene("...", [exp_change(-15), funds_change(2)]),
+                          failure=Scene("...", [stat_change(-1, StatName.REA)]))
+        ConditionalChoice("Decipher the symbols", check=lambda state: state.character.stat(StatName.KNW) >= 8,
+                          success=..., failure=...)
 
-    Ex : ``CheckedChoice("Force the door", StatName.STR, success=stairs, failure=hurt)``.
+    The parameters shared with :class:`Choice` (``text``, ``cost``, ``condition``) are described there. ``condition``
+    still decides if the choice is available at all, ``check`` decides its outcome.
 
-    :param skill_check: Stat checked when the choice is picked.
-    :type skill_check: :class:`environment.types.StatName`
+    :param check: Condition deciding the outcome : ``success`` if it is met, ``failure`` otherwise.
+    :type check: :data:`environment.types.Condition`
 
-    :param success: Scene reached if the check succeeds.
+    :param success: Scene reached if the check is met.
     :type success: :class:`Scene`
 
-    :param failure: Scene reached if the check fails.
+    :param failure: Scene reached otherwise.
     :type failure: :class:`Scene`
     """
 
-    def __init__(self, text:str, skill_check:StatName, success:Scene, failure:Scene,
-                 cost:list[StatChange]|None = None, condition:Condition|None = None):
-        # Choice.__init__ isn't called : it would store an ``outcome``, which a checked choice doesn't have.
+    def __init__(self, text:str, check:Condition, success:Scene, failure:Scene,
+                 cost:list[Impact]|None = None, condition:Condition|None = None):
+        # Choice.__init__ isn't called : it would store an ``outcome``, which this choice doesn't have.
         self.text = text
-        self.skill_check = skill_check
+        self.check = check
         self.success = success
         self.failure = failure
         self.cost = cost if cost is not None else []
@@ -367,35 +370,23 @@ class CheckedChoice(Choice):
         return [self.success, self.failure]
 
     def resolve(self, state, rng:random.Random, modifier:int = 0) -> Scene:
-        """Rolls the skill check and returns the scene reached : ``success`` if the check succeeds, ``failure``
-        otherwise.
+        """Returns ``success`` if the check is met, ``failure`` otherwise. ``rng`` and ``modifier`` are unused : they are
+        there so that every choice is resolved the same way.
 
-        A 1d12 is rolled, plus ``modifier``, against the checked stat of the character (see :func:`skill_check_passes`).
-
-        It only decides the scene reached : it doesn't apply its impacts (see :meth:`Scene.apply`), and doesn't pay
-        the cost of the choice.
-
-        :param state: The current game state. ``state.character.stat(...)`` gives the value of the checked stat,
-            bonuses of the equipped items included (see :meth:`environment.character.Character.stat`).
+        :param state: The current game state, given to the check
         :type state: :class:`environment.gamestate.GameState`
 
-        :param rng: Random generator used for the roll. A generator created with a fixed seed
-            (``random.Random(seed)``) makes the result reproducible.
-        :type rng: random.Random
-
-        :param modifier: Amount added to the roll : the check modifier of the location where the event happens
-            (see :attr:`environment.location.Location.check_modifier`). Defaults to 0.
-        :type modifier: int, optional
-
-        :return: The scene reached
         :rtype: :class:`Scene`
         """
-        stat = state.character.stat(self.skill_check)
-        return self.success if skill_check_passes(stat, rng, modifier) else self.failure
+        return self.success if self.check(state) else self.failure
+
+    def _label(self) -> str:
+        """Text shown after the text of the choice, to tell how its outcome is decided."""
+        return " (Condition)"
 
     def _format(self, depth:int) -> str:
-        """Returns the readable representation of the choice, its skill check, and its two outcomes labelled
-        SUCCESS / FAILURE, indented by ``depth``.
+        """Returns the readable representation of the choice and its two outcomes labelled SUCCESS / FAILURE, indented
+        by ``depth``.
 
         :param depth: Depth of the choice in the tree
         :type depth: int
@@ -404,10 +395,52 @@ class CheckedChoice(Choice):
         """
         indent = "\t" * depth
         return "\n".join([
-            indent + "- " + self.text + f" (Skill Check: {self.skill_check.value})",
+            indent + "- " + self.text + self._label(),
             indent + "  SUCCESS :", self.success._format(depth + 1),
             indent + "  FAILURE :", self.failure._format(depth + 1),
         ])
+
+
+class CheckedChoice(ConditionalChoice):
+    """
+    A conditional choice whose outcome is decided by a skill check : a 1d12 roll against the checked stat of the
+    character, plus the modifier of the location (see :func:`skill_check_passes`). There is no difficulty specific to a
+    choice : only the stat checked is given.
+
+    The other parameters are those of :class:`ConditionalChoice`.
+
+    Ex : ``CheckedChoice("Force the door", StatName.STR, success=stairs, failure=hurt)``.
+
+    :param skill_check: Stat checked when the choice is picked.
+    :type skill_check: :class:`environment.types.StatName`
+    """
+
+    def __init__(self, text:str, skill_check:StatName, success:Scene, failure:Scene,
+                 cost:list[Impact]|None = None, condition:Condition|None = None):
+        super().__init__(text, None, success, failure, cost, condition)
+        self.skill_check = skill_check
+
+    def resolve(self, state, rng:random.Random, modifier:int = 0) -> Scene:
+        """Rolls the skill check and returns the scene reached : ``success`` if the check succeeds, ``failure``
+        otherwise. It only decides the scene reached : it doesn't apply its impacts, and doesn't pay the cost.
+
+        :param state: The current game state, which rolls the check (see
+            :meth:`environment.gamestate.GameState.event_check`) : the statuses can change its result.
+        :type state: :class:`environment.gamestate.GameState`
+
+        :param rng: Random generator used for the roll (ex : ``state.event_rng``), which makes it reproducible.
+        :type rng: random.Random
+
+        :param modifier: Amount added to the roll : the check modifier of the location where the event happens
+            (see :attr:`environment.location.Location.check_modifier`). Defaults to 0.
+        :type modifier: int, optional
+
+        :rtype: :class:`Scene`
+        """
+        return self.success if state.event_check(self.skill_check, rng, modifier) else self.failure
+
+    def _label(self) -> str:
+        return f" (Skill Check: {self.skill_check.value})"
 
 
 class Event():
@@ -419,8 +452,8 @@ class Event():
 
     Events are drawn from the pool of the investigated location : generic events can happen in any run, while others
     are attached to the current mystery, to a specific character or to a specific god.
-    :meth:`environment.location.Location.get_accessible_events` uses these attachments to keep only the events that can
-    happen in the current run.
+    An event can also have a ``condition`` (ex : Something Truly Evil is close enough). :meth:`can_happen` checks all of
+    it, and :meth:`environment.location.Location.draw_event` only draws among the events that can happen.
 
     To check if an event is attached to a character, a mystery or a god, test the matching attribute against None
     (ex : ``event.specific_mystery is not None``).
@@ -438,22 +471,44 @@ class Event():
         character-specific. Defaults to None.
     :type specific_character: int, optional
 
-    :param specific_mystery: ID of the mystery the event is attached to. None if the event isn't
+    :param specific_mystery: Name of the mystery the event is attached to. None if the event isn't
         mystery-specific. Defaults to None.
-    :type specific_mystery: int, optional
+    :type specific_mystery: str, optional
 
-    :param specific_god: ID of the god the event is attached to. None if the event isn't god-specific.
+    :param specific_god: Name of the god the event is attached to. None if the event isn't god-specific.
         Defaults to None.
-    :type specific_god: int, optional
+    :type specific_god: str, optional
+
+    :param condition: Condition that has to be met for the event to happen (ex :
+        ``lambda state: state.truly_evil_count >= 2``). None if there is none. Defaults to None.
+    :type condition: :data:`environment.types.Condition`, optional
     """
 
-    def __init__(self, id, name, start:Scene, specific_character = None, specific_mystery = None, specific_god = None):
+    def __init__(self, id, name, start:Scene, specific_character = None, specific_mystery = None, specific_god = None,
+                 condition:Condition|None = None):
         self.id = id
         self.name = name
         self.start = start
         self.specific_character = specific_character # Some events are attached to a specific character in the game. None if the event isn't.
         self.specific_mystery = specific_mystery # Similarly, some events are attached to specific mysteries.
         self.specific_god = specific_god # Some events are also attached to certain gods.
+        self.condition = condition
+
+    def can_happen(self, state) -> bool:
+        """Checks if the event can happen now : the character, the mystery in progress and the god of the run are those it
+        is attached to (if any), and its condition is met (if any).
+
+        :param state: The current game state
+        :type state: :class:`environment.gamestate.GameState`
+
+        :rtype: bool
+        """
+        mystery = state.mystery.mystery.name if state.mystery is not None else None
+        god = state.god.name if state.god is not None else None
+        return (self.specific_character in (None, state.character.id)
+                and self.specific_mystery in (None, mystery)
+                and self.specific_god in (None, god)
+                and (self.condition is None or bool(self.condition(state))))
 
     def __str__(self):
         """Returns a readable representation of the event : its name, then its whole tree of scenes.
@@ -467,10 +522,10 @@ class Event():
 if __name__ == "__main__":
 
     stares_back = CheckedChoice("Stares back", StatName.STR,
-        success=Scene("The god is pleased with your strength", [StatChange(2, StatName.REA), StatChange(2, StatName.STA)]),
-        failure=Scene("The god is angered by your weakness", [StatChange(-4, StatName.REA)]))
+        success=Scene("The god is pleased with your strength", [stat_change(2, StatName.REA), stat_change(2, StatName.STA)]),
+        failure=Scene("The god is angered by your weakness", [stat_change(-4, StatName.REA)]))
 
-    runs_away = Choice("Runs away", Scene("The god respects your caution", [StatChange(1, StatName.LCK)]))
+    runs_away = Choice("Runs away", Scene("The god respects your caution", [stat_change(1, StatName.LCK)]))
 
     start = Scene("An old god has risen from its slumber. It stares at you..", choices=[stares_back, runs_away])
     event = Event(1, "Encounter with the Old God", start)
