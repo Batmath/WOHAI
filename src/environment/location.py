@@ -30,13 +30,47 @@ class Location():
         :func:`environment.event.skill_check_passes`). Defaults to 0.
     :type check_modifier: int, optional
 
-    :raises TypeError: If ``events``, ``ennemies`` or ``actions`` is neither a list nor None
+    :param name: Name of the location, shown to the player (ex : ``"Hospital"``). Defaults to an empty string.
+    :type name: str, optional
+
+    :param can_rest: Indicates if the character can rest at this location. False in the special areas of some
+        mysteries. Defaults to True.
+    :type can_rest: bool, optional
+
+    :param has_storage: Indicates if the storage can be reached from this location. False in the special areas of some
+        mysteries. Defaults to True.
+    :type has_storage: bool, optional
+
+    :param sub_locations: Locations inside this one (ex : the library of the school, or the 9 tiles of a mansion).
+        Defaults to a new empty list.
+    :type sub_locations: list[:class:`Location`] | None, optional
+
+    :param enclosed: Indicates if, when a mystery sends the player to search this location, the player is shut inside
+        it : only its sub-locations can be investigated until what is searched for is found (ex : a mansion of 3x3
+        tiles). Defaults to False.
+    :type enclosed: bool, optional
+
+    :param single_visit: Indicates if this location can only be investigated once during a mystery (ex : a tile of the
+        mansion). Defaults to False.
+    :type single_visit: bool, optional
+
+    :param visit_cost: What visiting the location costs, each time (ex : +4% Doom for the shop, +1% for the police
+        station). It is paid by :meth:`environment.gamestate.GameState.visit`. The cost of an action picked once inside
+        is the cost of its :class:`environment.event.Choice`. Defaults to a new empty list (free).
+    :type visit_cost: list[:class:`environment.modifiers.Impact`] | None, optional
+
+    :raises TypeError: If ``events``, ``ennemies``, ``actions``, ``sub_locations`` or ``visit_cost`` is neither a list
+        nor None
+    :raises ValueError: If the location is enclosed but has no sub-location
     :raises ValueError: If ``check_modifier`` is negative
     """
 
     def __init__(self, events:list[event.Event]|None = None, ennemies:list[Enemy]|None = None,
-                 actions:list[event.Choice]|None = None, investigable:bool = True, check_modifier:int = 0):
-        for arg_name, value in (("events", events), ("ennemies", ennemies), ("actions", actions)):
+                 actions:list[event.Choice]|None = None, investigable:bool = True, check_modifier:int = 0,
+                 name:str = "", can_rest:bool = True, has_storage:bool = True, sub_locations:list|None = None,
+                 enclosed:bool = False, single_visit:bool = False, visit_cost:list|None = None):
+        for arg_name, value in (("events", events), ("ennemies", ennemies), ("actions", actions),
+                                ("sub_locations", sub_locations), ("visit_cost", visit_cost)):
             if value is not None and not isinstance(value, list):
                 raise TypeError(f"Location error : {arg_name} must be a list or None, not {type(value).__name__}")
         if check_modifier < 0:
@@ -45,8 +79,16 @@ class Location():
         self.ennemies = ennemies if ennemies is not None else []
         self.actions = actions if actions is not None else []
         self.investigable = investigable
+        self.name = name
+        self.can_rest = can_rest
+        self.has_storage = has_storage
+        self.sub_locations = list(sub_locations or [])
+        if enclosed and not self.sub_locations:
+            raise ValueError(f"Location error : \"{name}\" is enclosed, so it needs sub-locations")
+        self.enclosed = enclosed
+        self.single_visit = single_visit
+        self.visit_cost = list(visit_cost or [])
         self.check_modifier = check_modifier
-        self.accessible_events = []
 
     def available_actions(self, state) -> list[event.Choice]:
         """Returns the actions of the location that the player can currently pick.
@@ -58,66 +100,103 @@ class Location():
         return [action for action in self.actions if action.condition_met(state)]
         
 
-    def reset_accessible_events(self):
-        """Resets the list of accessible events (useful when changing mysteries, as there are mystery-specific events).
+    def available_events(self, state) -> list[event.Event]:
+        """Returns the events that can currently happen at the location : its own events and the global ones (see
+        :class:`environment.gamestate.GameState`), kept if :meth:`environment.event.Event.can_happen`.
+
+        :param state: The current game state
+        :type state: :class:`environment.gamestate.GameState`
+
+        :rtype: list[:class:`environment.event.Event`]
         """
-        self.accessible_events = []
+        return [event for event in self.events + state.global_events if event.can_happen(state)]
 
-    def get_accessible_events(self, mystery, character):
-        """Computes the events accessible at the location for the current mystery and character, and stores
-        them in ``accessible_events``.
+    def draw_event(self, state) -> event.Event|None:
+        """Draws one of the available events (see :meth:`available_events`), each with the same chance, with
+        ``state.event_rng``.
 
-        An event is accessible if it isn't specific to a mystery or a character, or if it is specific to the
-        given mystery and/or the given character.
+        :param state: The current game state
+        :type state: :class:`environment.gamestate.GameState`
 
-        :param mystery: The current mystery
-        :type mystery: Any object with an ``id`` attribute
-
-        :param character: The current character
-        :type character: Any object with an ``id`` attribute
+        :return: The event drawn, None if no event can happen
+        :rtype: :class:`environment.event.Event` | None
         """
-        self.reset_accessible_events()
-        res = []
-        for event in self.events:
-            mystery_ok = event.specific_mystery is None or event.specific_mystery == mystery.id
-            character_ok = event.specific_character is None or event.specific_character == character.id
-            if mystery_ok and character_ok:
-                res.append(event)
-        self.accessible_events = res
+        # TODO : To check in the game : the weight of the events, and if an event can happen twice in the same run.
+        available = self.available_events(state)
+        return state.event_rng.choice(available) if available else None
 
 class ShopLocation(Location):
+    """
+    A shop : a location where the player can buy one item among those offered.
 
-    def __init__(self, available_items, seed, discount_items, n_items):
-        super().__init__()
-        self.available_items = available_items
-        self.seed = seed
-        self.discount_items = discount_items
-        self.n_items = n_items
-        self.purchasable_items = self.pick_items(self.n_items)
-        
-    def pick_items(self, n, yakuza_card = False, discount = False):
-        """Picks a random list of items for the shop, taking into account the presence of discount items,
-        as well as the possession of a Yakuza Card (perk that can be obtained by the player).
+    The offer is drawn from the stock of the shop by :meth:`restock`, with the random generator given (ex : the shop
+    generator of the game state), so that the same seed gives the same offers. The items of the stock are models : the
+    player buys a copy of them (see :func:`environment.modifiers.object_change`), so a price or a purchase never changes
+    them.
 
-        :param n: Number of items to pick
-        :type n: int
+    :param stock: Items the shop can offer, each with its price in funds.
+    :type stock: list[tuple[:class:`environment.items.Item`, int]]
+
+    :param offer_size: Number of items offered at once. Defaults to 5.
+    :type offer_size: int, optional
+
+    :param discount_items: Items that can be bought as "discount items", one drawn at random each time. None or empty if
+        the shop has none. Defaults to none.
+    :type discount_items: list[:class:`environment.items.Item`], optional
+
+    :param discount_price: Price of a discount item. Defaults to 1.
+    :type discount_price: int, optional
+
+    :param name: Name of the shop. Defaults to an empty string.
+    :type name: str, optional
+
+    :param visit_cost: What entering the shop costs (see :class:`Location`). Defaults to none.
+    :type visit_cost: list[:class:`environment.modifiers.Impact`], optional
+
+    :raises ValueError: If a price is negative, or if ``offer_size`` isn't positive
+    """
+    # TODO : Buying, rerolling the offer (+3% Doom) and the difficulty raising the prices, with the game state.
+    # TODO : The Yakuza Card also removes the [ILLICIT] tag of the items (they can then be sold).
+
+    def __init__(self, stock:list, offer_size:int = 5, discount_items:list|None = None, discount_price:int = 1,
+                 name:str = "", visit_cost:list|None = None):
+        super().__init__(name=name, visit_cost=visit_cost)
+        if offer_size <= 0:
+            raise ValueError(f"ShopLocation error : offer_size must be positive, not {offer_size}")
+        if any(price < 0 for _, price in stock) or discount_price < 0:
+            raise ValueError("ShopLocation error : a price can't be negative")
+        self.stock = list(stock)
+        self.offer_size = offer_size
+        self.discount_items = list(discount_items or [])
+        self.discount_price = discount_price
+        self.offer:list = []
+
+    def restock(self, rng:random.Random, yakuza_card:bool = False) -> list:
+        """Draws a new offer from the stock, without the same item twice. With the Yakuza Card (perk), one more item is
+        offered.
+
+        :param rng: Random generator used for the draw
+        :type rng: random.Random
 
         :param yakuza_card: Indicates whether the player has the Yakuza Card. Defaults to False.
         :type yakuza_card: bool, optional
 
-        :param discount: Indicates whether there are discount items. Defaults to False.
-        :type discount: bool, optional
-
-        :return: A random list of items
-        :rtype: list[:class:`environment.items.Item`]
+        :return: The new offer, also stored in ``offer`` : the items with their prices
+        :rtype: list[tuple[:class:`environment.items.Item`, int]]
         """
-        random.seed(self.seed)
-        discount_item = []
-        if discount:
-            discount_item = random.choices(self.discount_items, k = 1)
-            discount_item[0].sell_price = 1
-        if yakuza_card:
-            return(random.choices(self.available_items, k = n+1))
-        else:
-            return(random.choices(self.available_items, k = n+1))
-    
+        size = min(self.offer_size + (1 if yakuza_card else 0), len(self.stock))
+        self.offer = rng.sample(self.stock, size)
+        return self.offer
+
+    def draw_discount_item(self, rng:random.Random):
+        """Draws the discount item bought this time, with its price. It doesn't change the item itself.
+
+        :param rng: Random generator used for the draw
+        :type rng: random.Random
+
+        :return: The item and its price, or None if the shop has no discount items
+        :rtype: tuple[:class:`environment.items.Item`, int] | None
+        """
+        if not self.discount_items:
+            return None
+        return rng.choice(self.discount_items), self.discount_price
