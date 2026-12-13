@@ -8,10 +8,10 @@ Nothing happens when an impact is created (the events are written before any run
 The functions below create the most common impacts (ex : ``stat_change(-4, StatName.REA)``), so that their function isn't
 written again in each event. Any other change is written directly where it is needed : ::
 
-    def bring_closer(state, amount):
-        state.truly_evil_count += amount
+    def lose_bullets(state, amount):
+        state.character.bullets = max(0, state.character.bullets + amount)
 
-    Scene("Something is watching you.", [Impact(bring_closer, 1, "Something Truly Evil")])
+    Scene("Your bag is torn.", [Impact(lose_bullets, -2, "bullets")])
 """
 import copy
 from collections.abc import Callable
@@ -66,7 +66,7 @@ class Impact:
         return f"{self.amount:+d} {self.name}" if self.amount else self.name
 
 
-def stat_change(amount:int, stat:StatName) -> Impact:
+def stat_change(amount:int, stat:StatName, source:str|None = None) -> Impact:
     """Creates an impact changing a current stat of the character (see
     :meth:`environment.gamestate.GameState.change_stat`). Ex : ``stat_change(-4, StatName.REA)``.
 
@@ -76,9 +76,13 @@ def stat_change(amount:int, stat:StatName) -> Impact:
     :param stat: The stat changed
     :type stat: :class:`environment.types.StatName`
 
+    :param source: Where the change comes from (ex : ``"rest"``), so that a status can only modify these changes. None if
+        it doesn't matter. Defaults to None.
+    :type source: str, optional
+
     :rtype: :class:`Impact`
     """
-    return Impact(lambda state, amount: state.change_stat(stat, amount), amount, stat.value)
+    return Impact(lambda state, amount: state.change_stat(stat, amount, source), amount, stat.value)
 
 
 def exp_change(amount:int) -> Impact:
@@ -106,8 +110,8 @@ def object_change(obj, amount:int) -> Impact:
     Ex : ``object_change(knife, 1)`` gives a knife, ``object_change(curse, -1)`` removes the curse,
     ``object_change([knife, bat, amulet], 1)`` gives one of the three at random.
 
-    Gaining gives a copy of the object, since a scene can be played several times. Losing removes the objects of the
-    character with the same class and the same name. Applying it raises a ValueError if the character has fewer of them
+    Gaining gives a copy of the object, since a scene can be played several times. Losing removes this very object if the
+    character has it, otherwise the objects of the character with the same class and the same name. Applying it raises a ValueError if the character has fewer of them
     than the number to lose.
 
     :param obj: The object gained or lost. With a list, each object gained is drawn from it with ``state.event_rng`` (the
@@ -133,6 +137,9 @@ def object_change(obj, amount:int) -> Impact:
             for _ in range(amount):
                 state.gain(copy.deepcopy(state.event_rng.choice(pool) if pool else obj))
             return
+        if amount == -1 and state.character.has(obj):
+            state.character.remove(obj)
+            return
         same = [owned for owned in state.character.owned() if type(owned) is type(obj) and owned.name == obj.name]
         if len(same) < -amount:
             raise ValueError(f"The character has {len(same)} \"{obj.name}\", it can't lose {-amount}")
@@ -151,3 +158,24 @@ def end_mystery(ending:str) -> Impact:
     :rtype: :class:`Impact`
     """
     return Impact(lambda state, amount: state.finish_mystery(ending), name=f"Ending {ending}")
+
+
+def start_battle(enemies:list, victory = None, instant_death:bool = False) -> Impact:
+    """Creates an impact starting a battle (see :meth:`environment.gamestate.GameState.start_battle`). It should be the last
+    impact of its scene. Ex : ::
+
+        Scene("A bear comes out of the woods !", [start_battle([bear], victory=Scene("It runs away.", [exp_change(5)]))])
+
+    :param enemies: Enemies met, as models
+    :type enemies: list[:class:`environment.enemies.Enemy`]
+
+    :param victory: Scene that follows the battle in the event. None if the event ends with it. Defaults to None.
+    :type victory: :class:`environment.event.Scene`, optional
+
+    :param instant_death: True if reaching 0 Stamina or Reason always kills in this battle. Defaults to False.
+    :type instant_death: bool, optional
+
+    :rtype: :class:`Impact`
+    """
+    return Impact(lambda state, amount: state.start_battle(enemies, victory, instant_death),
+                  name="Fight : " + ", ".join(enemy.name for enemy in enemies))

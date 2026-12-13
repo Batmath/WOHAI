@@ -2,6 +2,7 @@ from environment import event
 from environment.enemies import Enemy
 from environment.status import ConditionsUnmet
 from environment.types import BLACK_MARKET, StatName
+from collections.abc import Callable
 import copy
 
 MAX_ACTIVE_SUB_LOCATIONS = 2
@@ -24,8 +25,10 @@ class Location():
     :type ennemies: list[:class:`environment.enemies.Enemy`] | None, optional
 
     :param actions: Actions the player can pick at this location. Each action can have a cost and a condition
-        (see :class:`environment.event.Choice`). Defaults to a new empty list.
-    :type actions: list[:class:`environment.event.Choice`] | None, optional
+        (see :class:`environment.event.Choice`). If they depend on the state of the run (ex : one action per injury at a
+        doctor), a function receiving the game state and returning them can be given instead of a list. Defaults to a new
+        empty list.
+    :type actions: list[:class:`environment.event.Choice`] | Callable | None, optional
 
     :param investigable: Indicates if the location can be investigated (i.e. if events can be drawn there).
         Defaults to True.
@@ -52,7 +55,7 @@ class Location():
     :type sub_locations: list[:class:`Location`] | None, optional
 
     :param default_sub_locations: Sub-locations active at the start of a run, among ``sub_locations``, when only
-        :data:`MAX_ACTIVE_SUB_LOCATIONS` of them can be active at once (City Planning, ex : Downtown). Those active now are
+        :data:`MAX_ACTIVE_SUB_LOCATIONS` of them can be active at once (City Planning). Those active now are
         in the game state (see :meth:`environment.gamestate.GameState.active_sub_locations`). None if all of them are
         always active (ex : the tiles of a mansion). Defaults to None.
     :type default_sub_locations: list[:class:`Location`] | None, optional
@@ -80,13 +83,13 @@ class Location():
     """
 
     def __init__(self, events:list[event.Event]|None = None, ennemies:list[Enemy]|None = None,
-                 actions:list[event.Choice]|None = None, investigable:bool = True, check_modifier:int = 0,
+                 actions:list[event.Choice]|Callable|None = None, investigable:bool = True, check_modifier:int = 0,
                  name:str = "", can_rest:bool = True, has_storage:bool = True, sub_locations:list|None = None,
                  enclosed:bool = False, single_visit:bool = False, visit_cost:list|None = None,
                  default_sub_locations:list|None = None):
         for arg_name, value in (("events", events), ("ennemies", ennemies), ("actions", actions),
                                 ("sub_locations", sub_locations), ("visit_cost", visit_cost)):
-            if value is not None and not isinstance(value, list):
+            if value is not None and not isinstance(value, list) and not (arg_name == "actions" and callable(value)):
                 raise TypeError(f"Location error : {arg_name} must be a list or None, not {type(value).__name__}")
         if check_modifier < 0:
             raise ValueError(f"Location error : check_modifier can't be negative, ( current value : {check_modifier})")
@@ -136,7 +139,8 @@ class Location():
         :return: The actions whose condition is met (or that have no condition)
         :rtype: list[:class:`environment.event.Choice`]
         """
-        return [action for action in self.actions if action.condition_met(state)]
+        actions = self.actions(state) if callable(self.actions) else self.actions
+        return [action for action in actions if action.condition_met(state)]
         
 
     def available_events(self, state) -> list[event.Event]:
@@ -172,7 +176,7 @@ class ShopLocation(Location):
     - buying an item of the offer makes the character leave the shop (:meth:`buy`), but not buying a surprise discount item
       (:meth:`buy_discount`) ;
     - one more item is drawn, but it is hidden : it only appears in :meth:`visible_offer` for a character that has a status
-      with the tag :data:`environment.types.BLACK_MARKET` (ex : the Yakuza Card).
+      with the tag :data:`environment.types.BLACK_MARKET` (ex : a perk).
 
     The shop itself never changes, since it is shared between the runs : the offer of a run is in its game state. The items
     of the stock are models, and the player receives a copy of them.

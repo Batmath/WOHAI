@@ -13,8 +13,13 @@ Every kind of passive effect is a subclass of :class:`Passive`. Adding a new kin
 writing a new subclass, and reading it where it counts.
 """
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from environment.types import StatName
+from environment.types import ActionCategory, StatName
+
+if TYPE_CHECKING:
+    # Only read by type checkers
+    from environment.battle import CombatAction
 
 
 class Passive:
@@ -158,3 +163,55 @@ class InventoryBonus(Passive):
         :rtype: str
         """
         return "{:+d} inventory places".format(self.places)
+
+
+@dataclass(frozen=True)
+class GrantedAction(Passive):
+    """
+    A combat action the character can use for as long as the owner of the passive effect counts (ex : a camera equipped, or
+    the effect left by a spell until the end of the mystery).
+
+    Ex : a spell giving an action : ::
+
+        bitten = Status("Sharp teeth", passives=[GrantedAction(bite)], until_mystery_end=True)
+        Spell("Teeth", use_effect=object_change(bitten, 1).apply)
+
+    :param action: The action given.
+    :type action: :class:`environment.battle.CombatAction`
+    """
+    action: "CombatAction"
+
+    def describe(self) -> str:
+        """Returns the name of the action.
+
+        :return: Ex : ``Action : Bite``
+        :rtype: str
+        """
+        return f"Action : {self.action.name}"
+
+
+@dataclass(frozen=True)
+class ActionTimeBonus(Passive):
+    """
+    Changes the time taken by the combat actions, in percent, for as long as its owner counts.
+
+    Ex : ``ActionTimeBonus(-20, ActionCategory.SPIRITUAL)`` makes the spiritual actions 20% faster, ``ActionTimeBonus(10)``
+    makes every action 10% slower.
+
+    :param percent: Percentage added to the time (negative for faster actions).
+    :type percent: int
+
+    :param category: Category of the actions concerned. None for all of them. Defaults to None.
+    :type category: :class:`environment.types.ActionCategory`, optional
+    """
+    percent: int
+    category: ActionCategory|None = None
+
+    def describe(self) -> str:
+        """Returns the signed percentage and the category concerned.
+
+        :return: Ex : ``-20% time (spiritual actions)``
+        :rtype: str
+        """
+        concerned = f"{self.category.value} actions" if self.category is not None else "all actions"
+        return f"{self.percent:+d}% time ({concerned})"

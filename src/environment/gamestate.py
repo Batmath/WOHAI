@@ -9,6 +9,7 @@ import copy
 import random
 from dataclasses import dataclass
 
+from environment.battle import BattleState, CombatAction
 from environment.character import MAX_DOOM
 from environment.conditions import God, Perk, Spell
 from environment.event import skill_check_passes
@@ -40,9 +41,6 @@ PERK_REROLL_DOOM = 4
 LEVEL_UP_GAINS = {StatName.STR: 1, StatName.DEX: 1, StatName.PER: 1, StatName.KNW: 1, StatName.CHA: 1, StatName.LCK: 1,
                   StatName.STA: 4, StatName.REA: 4}
 """What a level up adds to the current value of the stat chosen."""
-
-# TODO : battle : a BattleState (enemies, turn, timeline, queued actions, is_bracing, last_stand...) during a combat.
-#        It gives combat effects a place to act (ex : lowering the enemy's power).
 
 
 @dataclass
@@ -97,10 +95,10 @@ class PriceContext:
     """
     Details of a price about to be shown or paid (trigger ``BEFORE_PRICE``). A rule can change ``amount``.
 
-    :param obj: What is paid for : the item bought.
+    :param obj: What is paid for : the item bought, or the injury healed.
     :param base: The price before any change.
     :param amount: The price, as changed by the rules.
-    :param kind: ``"buy"`` in a shop.
+    :param kind: ``"buy"`` in a shop, ``"heal"`` at a doctor.
     """
     obj: object
     base: int
@@ -146,13 +144,17 @@ class GameState:
     :param perks: Perks that can be drawn at a level up. Defaults to none.
     :type perks: list[:class:`environment.conditions.Perk`], optional
 
-    :param filler_perk: Perk filling the places left when fewer than three can be offered (Final Stretch in the game). None
+    :param filler_perk: Perk filling the places left when fewer than three can be offered (ex : an instant one). None
         to leave them empty. Defaults to None.
     :type filler_perk: :class:`environment.conditions.Perk`, optional
 
     :param all_perks: Option of the game : the perks exclusive to a character can be offered to every character. Defaults
         to False.
     :type all_perks: bool, optional
+
+    :param combat_actions: Actions available in every battle (see :class:`environment.battle.CombatAction`). Defaults to
+        none.
+    :type combat_actions: list[:class:`environment.battle.CombatAction`], optional
 
     The town statuses that are active are in ``town_statuses``. They are ordinary statuses : their rules react like those
     of the character (see :meth:`emit`). A condition can also test if one is active (see :meth:`has_town_status`).
@@ -161,7 +163,7 @@ class GameState:
     def __init__(self, character, seed:int = 0, location = None, last_stand:bool = False,
                  timeline:Timeline = Timeline.A, god:God|None = None, global_events:list|None = None,
                  town_effects:list[Status]|None = None, perks:list[Perk]|None = None, filler_perk:Perk|None = None,
-                 all_perks:bool = False):
+                 all_perks:bool = False, combat_actions:list[CombatAction]|None = None):
         self.character = character
         self.seed = seed
         self.event_rng = random.Random(f"{seed}-events")
@@ -172,6 +174,7 @@ class GameState:
         self.perks = list(perks or [])
         self.filler_perk = filler_perk
         self.all_perks = all_perks
+        self.combat_actions = list(combat_actions or [])
         # The perks to choose from while a level up is in progress, None otherwise
         self.offered_perks:list[Perk]|None = None
         # The active sub-locations of each location changed with City Planning, and whether they can still be changed
@@ -187,10 +190,13 @@ class GameState:
         self.town_statuses:list[Status] = []
         self.location = location
         self.last_stand = last_stand
-        self.battle = None
+        self.battle:BattleState|None = None
+        # The last scene reached : its choices are those to offer to the player
+        self.scene = None
         self.flags:set[str] = set()
         self.mystery_flags:set[str] = set()
-        # How close Something Truly Evil is : raised by some events, its fight starts at 4
+        # How close the recurring enemy of the run is : raised by some events and by resting. Its encounter is an ordinary global
+        # event, with the condition that this is 4 or more
         self.truly_evil_count = 0
         self.timeline = timeline
         self.mystery:MysteryProgress|None = None
@@ -210,7 +216,8 @@ class GameState:
 
     def emit(self, trigger:Trigger) -> None:
         """Announces a moment of the game : every active status of the character that has a rule for it reacts (see
-        :meth:`environment.character.Character.react_to`), then the town statuses, then the rules of the current mystery.
+        :meth:`environment.character.Character.react_to`), then the town statuses, the rules of the current mystery, and
+        the enemies of the battle.
         Nothing happens once the run is over.
 
         :param trigger: The moment of the game that is happening
@@ -222,6 +229,9 @@ class GameState:
                 status.react_to(trigger, self)
             if self.mystery is not None:
                 self.mystery.reactions.react_to(trigger, self)
+            if self.battle is not None:
+                for enemy in self.battle.living_enemies:
+                    enemy.reactions.react_to(trigger, self)
 
     def announce(self, trigger:Trigger, context):
         """Emits a trigger with the details of what is about to happen : during the reactions, the rules find them in
@@ -313,8 +323,11 @@ class GameState:
         :param location: The location visited
         :type location: :class:`environment.location.Location`
 
-        :raises ConditionsUnmet: If it is a sub-location that isn't active (see :meth:`toggle_sub_location`)
+        :raises ConditionsUnmet: If it is a sub-location that isn't active (see :meth:`toggle_sub_location`), or during a
+            battle
         """
+        if self.battle is not None:
+            raise ConditionsUnmet("The character can't leave during a battle")
         if location.parent is not None and location not in self.active_sub_locations(location.parent):
             raise ConditionsUnmet(f"\"{location.name}\" isn't active : it has to be enabled in City Planning")
         self.location = location
@@ -328,13 +341,13 @@ class GameState:
         """Returns a price once modified by the statuses, which are announced it (``BEFORE_PRICE``), ex : a town status
         raising the prices of the shops, a perk lowering them.
 
-        :param obj: What is paid for (an item)
+        :param obj: What is paid for (an item, an injury)
         :type obj: :class:`environment.status.Status`
 
         :param base: The price before any change
         :type base: int
 
-        :param kind: ``"buy"`` in a shop
+        :param kind: ``"buy"`` in a shop, ``"heal"`` at a doctor
         :type kind: str
 
         :return: The price to pay, never below 0
@@ -418,7 +431,7 @@ class GameState:
         :raises ConditionsUnmet: If City Planning is closed, or if it has to be enabled but
             :data:`environment.location.MAX_ACTIVE_SUB_LOCATIONS` are already active : another one has to be disabled first
         """
-        # TODO : The Neighbor enables itself again after being disabled.
+        # TODO : A sub-location that enables itself again after being disabled.
         if not self.city_planning_open:
             raise ConditionsUnmet("City Planning can't be changed anymore during this run")
         location = sub_location.parent
@@ -531,8 +544,8 @@ class GameState:
 
     def can_sell(self, item) -> bool:
         """Checks if the character can sell an item now : anywhere, except during a battle. The item needs a selling price,
-        and an item tagged :data:`environment.types.ILLICIT` a status tagged :data:`environment.types.BLACK_MARKET` (ex : the
-        Yakuza Card).
+        and an item tagged :data:`environment.types.ILLICIT` a status tagged :data:`environment.types.BLACK_MARKET` (ex : a
+        perk).
 
         :param item: The item, owned by the character
         :type item: :class:`environment.items.Item`
@@ -652,16 +665,69 @@ class GameState:
         self.check_stats()
         return scene
 
+    def start_battle(self, enemies:list, victory = None, instant_death:bool = False) -> None:
+        """Starts a battle : checks first that the character is alive (Last Stand doesn't carry over from one battle to
+        another), then announces it (``ON_BATTLE_START``) and prepares the first attack.
+
+        :param enemies: Enemies met, as models
+        :type enemies: list[:class:`environment.enemies.Enemy`]
+
+        :param victory: Scene that follows the battle in the event. None if the event ends with it. Defaults to None.
+        :type victory: :class:`environment.event.Scene`, optional
+
+        :param instant_death: True if reaching 0 Stamina or Reason always kills in this battle. Defaults to False.
+        :type instant_death: bool, optional
+
+        :raises ConditionsUnmet: If a battle is already in progress
+        """
+        if self.battle is not None:
+            raise ConditionsUnmet("A battle is already in progress")
+        self.check_stats()
+        if self.is_over:
+            return
+        self.battle = BattleState(enemies, victory, instant_death)
+        self.emit(Trigger.ON_BATTLE_START)
+        self.battle.prepare_attack(self)
+
+    def end_battle(self) -> None:
+        """Ends the battle won : each enemy gives its experience and what it drops (see
+        :meth:`environment.enemies.Enemy.roll_drops`), the victory is announced (``ON_BATTLE_END``), then the scene that follows
+        is shown, if any.
+
+        The death isn't checked here : in Last Stand, a character that wins below 0 can still recover before the next check
+        (see :meth:`check_stats`).
+        """
+        for enemy in self.battle.enemies:
+            self.change_exp(enemy.xp)
+            for impact in enemy.roll_drops(self, self.combat_rng):
+                self.log.append(f"{enemy.name} drops : {impact.describe()}")
+                impact.apply(self)
+        self.emit(Trigger.ON_BATTLE_END)
+        battle, self.battle = self.battle, None
+        if battle.victory is not None:
+            battle.victory.apply(self)
+
+    def escape_battle(self) -> None:
+        """Leaves the battle without winning it : nothing is gained, and the scene of the victory isn't shown. What it costs
+        (ex : some Doom) belongs to the action used to escape.
+
+        :raises ConditionsUnmet: If there is no battle
+        """
+        if self.battle is None:
+            raise ConditionsUnmet("There is no battle to escape from")
+        self.log.append("The character escapes")
+        self.battle = None
+
     def is_lethal(self, value:int) -> bool:
         """Checks if a value of Stamina or Reason kills the character : 0 or below, or below :data:`LAST_STAND_LIMIT`
-        during a battle in Last Stand.
+        during a battle with the option ``last_stand`` (unless it is a battle with ``instant_death``).
 
         :param value: The value of Stamina or Reason
         :type value: int
 
         :rtype: bool
         """
-        if self.battle is not None and getattr(self.battle, "last_stand", False):
+        if self.last_stand and self.battle is not None and not self.battle.instant_death:
             return value < LAST_STAND_LIMIT
         return value <= 0
 
@@ -758,7 +824,7 @@ class GameState:
     def has_town_status(self, name:str) -> bool:
         """Checks if a town status is active.
 
-        :param name: Name of the status (ex : ``"School Burned Down"``)
+        :param name: Name of the status (ex : ``"Storm"``)
         :type name: str
 
         :rtype: bool

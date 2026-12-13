@@ -5,7 +5,11 @@ venv
 src/environment/__pycache__
 docs/_build
 docs/source/environment*.rst
+docs/source/gamedata*.rst
 docs/source/modules.rst
 .coverage
 junit
 coverage.xml
+# Content of the game : never published
+src/gamedata/
+tests/test_gamedata/

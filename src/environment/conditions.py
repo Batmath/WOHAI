@@ -42,16 +42,25 @@ class Injury(Status):
         (see :mod:`environment.passives`). Defaults to a new empty list.
     :type passives: list[:class:`environment.passives.Passive`], optional
 
+    :param heal_price: Funds a doctor asks to heal the injury. None if
+        a doctor can't heal it. Defaults to None.
+    :type heal_price: int, optional
+
     :param until_mystery_end: Indicates if the injury disappears by itself at the end of the mystery. Defaults to False.
     :type until_mystery_end: bool, optional
+
+    :raises ValueError: If ``heal_price`` is negative
     """
     def __init__(self, severity:int, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None,
-                 until_mystery_end:bool = False):
+                 heal_price:int|None = None, until_mystery_end:bool = False):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, passives=passives, tags=tags,
                          until_mystery_end=until_mystery_end)
         self.severity = severity
+        if heal_price is not None and heal_price < 0:
+            raise ValueError(f"Injury error : heal_price can't be negative, not {heal_price}")
+        self.heal_price = heal_price
 
 class Curse(Status):
     """

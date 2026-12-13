@@ -4,7 +4,7 @@ Mysteries : the investigations the player leads, one after the other, during a r
 How it works in the game :
 
 - A mystery is a route : a set of locations to investigate in order, some several times in a row
-  (ex : Hospital 1/2, Hospital 2/2, Downtown 0/1, then the final event). Each investigation of the route shows its own
+  (ex : Hospital 1/2, Hospital 2/2, Forest 0/1, then the final event). Each investigation of the route shows its own
   event. The player can still investigate anywhere : the other locations give their usual random events.
 - Some steps are drawn at the start of the mystery : a location among several (ex : a person hidden at one of three
   places), or a sub-location of an enclosed location (ex : a room to find among the 3x3 tiles of a mansion, each tile

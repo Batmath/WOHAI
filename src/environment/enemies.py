@@ -7,10 +7,17 @@ nor the other fights.
 """
 import copy
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from environment.modifiers import Impact
+from environment.status import Rule, Triggerable
 from environment.types import Condition, DamageTarget, DamageType, EnemyType
+
+if TYPE_CHECKING:
+    # Only read by type checkers
+    from environment.battle import CombatAction
 
 
 @dataclass(frozen=True)
@@ -26,7 +33,7 @@ class EnemyAttack:
 
         EnemyAttack("Slash", damage=4, target=DamageTarget.STA, weight=1,
                     telegraph="It raises its arm...", impacts=[object_change(Injury(1, "Cut"), 1)],
-                    impacts_condition=lambda state: not state.battle.is_bracing,
+                    impacts_condition=lambda state: state.battle.damage_taken_percent == 100,
                     condition=lambda state: state.battle.turn >= 2)
 
     :param name: Name of the attack.
@@ -45,8 +52,8 @@ class EnemyAttack:
     :type telegraph: str, optional
 
     :param impacts_condition: Condition that has to be met, when the attack hits, for its ``impacts`` to happen (ex : the
-        player isn't bracing). None if they always happen. It doesn't concern the damage : a rule common to every attack
-        (ex : bracing halves the damage) belongs to the battle. Defaults to None.
+        player isn't bracing). None if they always happen. It doesn't concern the damage : what protects the
+        character from it (ex : bracing halves the damage) is in the battle. Defaults to None.
     :type impacts_condition: :data:`environment.types.Condition`, optional
 
     :param weight: How likely the attack is to be chosen, compared to the others : an attack of weight 3 is chosen three
@@ -177,17 +184,29 @@ class Enemy():
         :meth:`roll_drops`). Defaults to a new empty list.
     :type drops: list[:class:`Drop`], optional
 
+    :param rules: Rules of the enemy, which react to the moments of the game during its battle (ex : healing the other enemy
+        at the end of each turn). Defaults to a new empty list.
+    :type rules: list[:class:`environment.status.Rule`], optional
+
+    :param actions: Combat actions only available against this enemy (ex : opening the way out, examining its wounds). Each
+        one can have a condition (ex : a side quest completed). Defaults to a new empty list.
+    :type actions: list[:class:`environment.battle.CombatAction`], optional
+
+    :param allows: Function receiving one of the other combat actions, and returning False if it is disabled against this
+        enemy : ``lambda action: False`` for an enemy only fought with its own ``actions``. None if they are all enabled.
+        Defaults to None.
+    :type allows: Callable[[:class:`environment.battle.CombatAction`], bool], optional
+
     :raises TypeError: If ``enemy_type`` or ``weakness`` isn't a member of its enumeration
     :raises ValueError: If ``health`` isn't positive
     """
-    # TODO : Own rules of a fight : player actions added or disabled by the enemy, and actions the enemy is immune to
-    #        (a ghost to normal attacks, some bosses to kick, attack and strong attack). It needs the player's actions.
-    # TODO : Effects of the skills (ex : life steal, no escape, power and damage growing with Doom) : rules reacting to
-    #        the moments of the fight, once the battle exists.
+    # TODO : Actions the enemy is immune to (a ghost to normal attacks, some bosses to kick, attack and strong attack).
+    # TODO : Effects of the skills (ex : life steal, no escape, power and damage growing with Doom) : some can be rules.
 
     def __init__(self, name:str, health:int, power:int, enemy_type:EnemyType, attacks:list[EnemyAttack]|None = None,
                  tags:tuple[str, ...] = (), weakness:DamageType|None = None, skill:str|None = None, xp:int = 0,
-                 drops:list[Drop]|None = None):
+                 drops:list[Drop]|None = None, rules:list[Rule]|None = None,
+                 actions:list["CombatAction"]|None = None, allows:Callable[["CombatAction"], bool]|None = None):
         if health <= 0:
             raise ValueError(f"Enemy error : health must be positive, not {health}")
         for value, kind in ((enemy_type, EnemyType), (weakness, DamageType)):
@@ -204,6 +223,9 @@ class Enemy():
         self.skill = skill
         self.xp = xp
         self.drops = list(drops or [])
+        self.reactions = Triggerable(rules)
+        self.actions = list(actions or [])
+        self.allows = allows
         self.next_attack = None
 
     def spawn(self) -> "Enemy":
@@ -217,6 +239,7 @@ class Enemy():
         # copy.copy shares the containers with the model
         enemy.attacks = list(self.attacks)
         enemy.drops = list(self.drops)
+        enemy.actions = list(self.actions)
         enemy.health = self.max_health
         enemy.next_attack = None
         return enemy
@@ -230,7 +253,8 @@ class Enemy():
         return self.health <= 0
 
     def take_damage(self, amount:int) -> None:
-        """Lowers the health of the enemy, down to 0.
+        """Lowers the health of the enemy, down to 0. During a battle, use
+        :meth:`environment.battle.BattleState.damage`, which also handles its defeat.
 
         :param amount: Damage dealt to the enemy
         :type amount: int
@@ -241,6 +265,18 @@ class Enemy():
         if amount < 0:
             raise ValueError(f"Enemy error : the damage can't be negative, not {amount}")
         self.health = max(0, self.health - amount)
+
+    def heal(self, amount:int) -> None:
+        """Raises the health of the enemy, up to its maximum.
+
+        :param amount: Health recovered
+        :type amount: int
+
+        :raises ValueError: If ``amount`` is negative
+        """
+        if amount < 0:
+            raise ValueError(f"Enemy error : the health recovered can't be negative, not {amount}")
+        self.health = min(self.max_health, self.health + amount)
 
     def roll_drops(self, state, rng:random.Random) -> list[Impact]:
         """Draws what the enemy gives when it is defeated : each drop whose condition is met happens with its chance.

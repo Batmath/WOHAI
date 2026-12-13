@@ -44,7 +44,7 @@ class Item(Usable):
     :type throw_damage: int, optional
 
     :param tags: Labels of the item, that conditions can test (ex : ``{"ILLICIT"}`` for an item that can only be sold
-        with the Yakuza Card). Defaults to a new empty set.
+        with a specific perk). Defaults to a new empty set.
     :type tags: set[str], optional
 
     :param usable: Indicates if the item can be used outside of combat. Defaults to False.

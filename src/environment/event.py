@@ -93,7 +93,7 @@ class Scene:
 
     :param impacts: Changes applied when the scene is reached, usually created with the functions of
         :mod:`environment.modifiers` (ex : :func:`environment.modifiers.stat_change`,
-        :func:`environment.modifiers.object_change`).
+        :func:`environment.modifiers.object_change`, or :func:`environment.modifiers.start_battle` for a fight).
         Defaults to a new empty list.
     :type impacts: list[:class:`environment.modifiers.Impact`], optional
 
@@ -101,8 +101,6 @@ class Scene:
         Defaults to a new empty list.
     :type choices: list[:class:`Choice`], optional
     """
-    # TODO : A scene leading to a combat isn't represented yet (ex : a new kind of Impact).
-
     def __init__(self, text:str, impacts:list[Impact]|None = None, choices:list["Choice"]|None = None) -> None:
         self.text = text
         self.impacts = impacts if impacts is not None else []
@@ -126,6 +124,7 @@ class Scene:
         """
         changes = ", ".join(impact.describe() for impact in self.impacts)
         state.log.append(f"{self.text} ({changes})" if changes else self.text)
+        state.scene = self
         for impact in self.impacts:
             impact.apply(state)
 
@@ -455,7 +454,7 @@ class Event():
 
     Events are drawn from the pool of the investigated location : generic events can happen in any run, while others
     are attached to the current mystery, to a specific character or to a specific god.
-    An event can also have a ``condition`` (ex : Something Truly Evil is close enough). :meth:`can_happen` checks all of
+    An event can also have a ``condition`` (ex : a character that has enough funds). :meth:`can_happen` checks all of
     it, and :meth:`environment.location.Location.draw_event` only draws among the events that can happen.
 
     To check if an event is attached to a character, a mystery or a god, test the matching attribute against None
@@ -483,7 +482,7 @@ class Event():
     :type specific_god: str, optional
 
     :param condition: Condition that has to be met for the event to happen (ex :
-        ``lambda state: state.truly_evil_count >= 2``). None if there is none. Defaults to None.
+        ``lambda state: state.character.funds >= 3``). None if there is none. Defaults to None.
     :type condition: :data:`environment.types.Condition`, optional
     """
 
