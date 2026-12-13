@@ -82,13 +82,12 @@ def stat_change(amount:int, stat:StatName) -> Impact:
 
 
 def exp_change(amount:int) -> Impact:
-    """Creates an impact changing the experience of the character, never below 0. Ex : ``exp_change(-15)``.
+    """Creates an impact changing the experience of the character, never below 0 (see
+    :meth:`environment.gamestate.GameState.change_exp`). Ex : ``exp_change(-15)``.
 
     :rtype: :class:`Impact`
     """
-    def change(state, amount):
-        state.character.exp = max(0, state.character.exp + amount)
-    return Impact(change, amount, "EXP")
+    return Impact(lambda state, amount: state.change_exp(amount), amount, "EXP")
 
 
 def funds_change(amount:int) -> Impact:

@@ -3,6 +3,7 @@
 from environment.conditions import Ally, Background, Curse, Injury, Perk, Spell
 from environment.items import Item
 from environment.passives import InventoryBonus, MaxStatBonus, MaxStatOverride, MaxStatPercentBonus, Passive, StatBonus
+from environment.status import Status
 from environment.types import STATS_WITH_MAXIMUM, Gender, PassiveScope, StatName, Stats, Trigger
 
 BASE_LEVEL_UP_EXP = 100
@@ -17,7 +18,8 @@ BASE_INVENTORY_SIZE = 4
 SLOTS = ("A", "B", "C")
 """Equipment slots of every character : A (weapons), B (tools, ex : a flashlight or a backpack) and C (trinkets)."""
 
-STATUS_LISTS = {Injury: "injuries", Curse: "curses", Spell: "spells", Ally: "allies", Perk: "perks"}
+STATUS_LISTS = {Injury: "injuries", Curse: "curses", Spell: "spells", Ally: "allies", Perk: "perks",
+                Status: "effects"}
 """List of the character in which each kind of status goes. The items aren't here : they have their own rule, since they
 can be equipped, in the inventory or in the storage."""
 
@@ -115,6 +117,10 @@ class Character():
         :class:`environment.conditions.Background`). None if it has none. Defaults to None.
     :type background: :class:`environment.conditions.Background`, optional
 
+    :param effects: Other statuses of the character, that are none of the kinds above (ex : what a spell leaves for some
+        time, a treatment received from a doctor). Defaults to a new empty list.
+    :type effects: list[:class:`environment.status.Status`], optional
+
     :param gender: Gender of the character, which some enemies treat differently. None if it doesn't matter.
         Defaults to None.
     :type gender: :class:`environment.types.Gender`, optional
@@ -126,7 +132,7 @@ class Character():
     def __init__(self,stats:Stats, bullets:int=0, cigarettes:int=0, allies:list = None, curses:list = None,
                 injuries:list = None, perks:list = None, slots:dict = None, spells:list = None, storage:list = None, inventory:list = None,
                 id:int|None = None, exp:int = 0, funds:int = 0, level:int = 1, level_up_exp:int = BASE_LEVEL_UP_EXP,
-                gender:Gender|None = None, background:Background|None = None) -> None:
+                gender:Gender|None = None, background:Background|None = None, effects:list = None) -> None:
         self.id = id
         self.current_stats = Stats(**vars(stats))
         self.brut_stats = Stats(**vars(stats))
@@ -151,6 +157,7 @@ class Character():
         self.curses = list(curses or [])
         self.injuries = list(injuries or [])
         self.perks = list(perks or [])
+        self.effects = list(effects or [])
         self.spells = list(spells or [])
         self.inventory = list(inventory or [])
         self.storage = list(storage or [])
@@ -252,8 +259,8 @@ class Character():
 
     def active_statuses(self) -> list:
         """Returns everything whose passive effects and rules currently count : the equipped items, the items of the
-        inventory whose scope is :attr:`environment.types.PassiveScope.CARRIED`, and every injury, curse, spell, ally
-        and perk, and the background. The items of the storage never count.
+        inventory whose scope is :attr:`environment.types.PassiveScope.CARRIED`, and every injury, curse, spell, ally,
+        perk and effect, and the background. The items of the storage never count.
 
         :return: The active items and statuses
         :rtype: list[:class:`environment.status.Status`]
@@ -261,7 +268,17 @@ class Character():
         carried = [item for item in self.inventory if item.passive_scope == PassiveScope.CARRIED]
         background = [self.background] if self.background is not None else []
         return (self.equipped_items() + carried + self.injuries + self.curses + self.spells + self.allies + self.perks
-                + background)
+                + self.effects + background)
+
+    def has_tag(self, tag:str) -> bool:
+        """Checks if an active status of the character (see :meth:`active_statuses`) has a tag.
+
+        :param tag: The tag looked for (ex : :data:`environment.types.BLACK_MARKET`)
+        :type tag: str
+
+        :rtype: bool
+        """
+        return any(tag in status.tags for status in self.active_statuses())
 
     def _refresh(self) -> None:
         """Rebuilds what is stored about the active statuses : the totals of their passive effects, and which of them
@@ -346,7 +363,8 @@ class Character():
         :raises TypeError: If the object isn't one of these kinds of status
         """
         for kind, name in STATUS_LISTS.items():
-            if isinstance(obj, kind):
+            # A plain Status is an effect, but a background or any other subclass isn't
+            if type(obj) is Status if kind is Status else isinstance(obj, kind):
                 return getattr(self, name)
         raise TypeError(f"Character error : a {type(obj).__name__} can't be added to or removed from a character")
 
@@ -439,8 +457,8 @@ class Character():
         - each percentage (:class:`environment.passives.MaxStatPercentBonus`), always of the value at the start of the
           run. Each one is rounded down separately : -10% of 17 removes 1 (not 1.7), which gives 16.
 
-        There is no floor : the maximum can go to 0 or below, which kills the character at its next visit (see
-        :meth:`environment.gamestate.GameState.visit`).
+        There is no floor : the maximum can go to 0 or below, which kills the character at the next check (see
+        :meth:`environment.gamestate.GameState.check_stats`).
 
         If a status fixes the maximum (:class:`environment.passives.MaxStatOverride`), all of this is ignored and the
         fixed value is returned (the lowest one if there are several).

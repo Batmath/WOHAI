@@ -190,6 +190,8 @@ class MysteryProgress:
         # Keyed by the locations themselves (not their id), so that a copied game keeps its counts
         self._visits:dict[Location, int] = {}
         self._searched:set[Location] = set()
+        # Items discarded during the mystery (some side quests ask for it)
+        self.items_discarded = 0
         # Drawn once for the whole mystery : the location of each step, or the tile of each grid
         self.drawn = [rng.choice(step.candidates) for step in self.route]
 

@@ -38,6 +38,13 @@ class StatName(Enum):
     LCK = "LCK"
     DOOM = "DOOM"
 
+ILLICIT = "ILLICIT"
+"""Tag of the items that can't be sold without a status that has the tag :data:`BLACK_MARKET`."""
+
+BLACK_MARKET = "BLACK MARKET"
+"""Tag of the statuses (ex : the Yakuza Card) that let the character see the hidden item of the shops and sell the
+:data:`ILLICIT` items."""
+
 class Trigger(Enum):
     """
     Enumeration of the moments of the game that can trigger an effect.
@@ -55,7 +62,11 @@ class Trigger(Enum):
     - Triggers announcing something about to happen, whose details are in ``state.context`` and can be modified by the
       rules before it is applied (see :mod:`environment.gamestate`) : ``BEFORE_STAT_CHANGE`` (a current stat is about to
       change), ``BEFORE_CHECK_RESOLVED`` (the result of an event skill check is about to be used) and ``ON_GAIN`` (an item
-      or status was just gained, and can be taken back).
+      or status was just gained, and can be taken back), ``BEFORE_PRICE`` (a price is about to be shown or paid),
+      ``BEFORE_EXP_CHANGE`` (experience is about to be gained or lost).
+    - ``ON_USE`` and ``ON_DISCARD`` : an item, a spell, an ally... was just used or discarded by the player. It is in
+      ``state.context.obj``.
+    - ``ON_MYSTERY_END`` : the mystery in progress has just been solved, its ending is known.
     """
     ON_HIT = "on-hit"
     ON_DAMAGE = "on-damage"
@@ -66,6 +77,11 @@ class Trigger(Enum):
     BEFORE_STAT_CHANGE = "before-stat-change"
     BEFORE_CHECK_RESOLVED = "before-check-resolved"
     ON_GAIN = "on-gain"
+    BEFORE_PRICE = "before-price"
+    BEFORE_EXP_CHANGE = "before-exp-change"
+    ON_USE = "on-use"
+    ON_DISCARD = "on-discard"
+    ON_MYSTERY_END = "on-mystery-end"
 
 class DamageType(Enum):
     """

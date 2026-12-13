@@ -120,6 +120,9 @@ class Status(Triggerable):
     Base class of the items, injuries, curses, spells, allies and perks : a :class:`Triggerable` with a name, that can be
     discarded and can have passive effects.
 
+    It can also be given directly to a character, when it is none of these : what a spell leaves for some time, a
+    treatment received from a doctor... It then goes to the ``effects`` of the character.
+
     Discarding works as follows : if ``discardable`` is False, the status can never be discarded. Otherwise, it can
     be discarded if ``discard_condition`` is met, or at any time if there is no discard condition.
 
@@ -150,17 +153,21 @@ class Status(Triggerable):
         removing every human ally). Defaults to a new empty set.
     :type tags: set[str], optional
 
+    :param until_mystery_end: Indicates if the status disappears by itself at the end of the mystery. Defaults to False.
+    :type until_mystery_end: bool, optional
+
     :raises TypeError: If ``rules`` is neither a list nor None
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None,
-                 tags:set[str]|None = None) -> None:
+                 tags:set[str]|None = None, until_mystery_end:bool = False) -> None:
         super().__init__(rules)
         self.tags = set(tags or ())
         self.name = name
         self.discard_condition = discard_condition
         self.discard_effect = discard_effect
         self.discardable = discardable
+        self.until_mystery_end = until_mystery_end
         self.passives = passives if passives is not None else []
 
 class Usable(Status):
@@ -177,16 +184,33 @@ class Usable(Status):
 
     :param use_effect: Effect applied when the status is used. Defaults to None.
     :type use_effect: :data:`environment.types.Effect`, optional
+
+    :param consume_chance: Probability that the status is lost each time it is used : 0 never, 1 always (ex : a drink),
+        0.2 for notes with 20% chance of being lost. Defaults to 0.
+    :type consume_chance: float, optional
+
+    :param consume_effect: Effect applied when the status is consumed by its use, once it is removed (ex : a bottle of water
+        giving an empty bottle). None if nothing happens. Defaults to None.
+    :type consume_effect: :data:`environment.types.Effect`, optional
+
+    Ex : ``Item("Water", usable=True, use_effect=drink, consume_chance=1, consume_effect=object_change(bottle, 1).apply)``.
+
+    :raises ValueError: If ``consume_chance`` isn't between 0 and 1
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, discardable:bool = True,
                  use_condition:Condition|None = None, use_effect:Effect|None = None,
-                 passives:list[Passive]|None = None, tags:set[str]|None = None) -> None:
+                 passives:list[Passive]|None = None, tags:set[str]|None = None, consume_chance:float = 0,
+                 consume_effect:Effect|None = None) -> None:
 
         super().__init__(name, rules, discard_condition, discard_effect, discardable, passives, tags)
         
         self.use_condition = use_condition
         self.use_effect = use_effect
+        if not 0 <= consume_chance <= 1:
+            raise ValueError(f"Usable error : consume_chance must be between 0 and 1, not {consume_chance}")
+        self.consume_chance = consume_chance
+        self.consume_effect = consume_effect
 
 if __name__ == '__main__':
     print("a")

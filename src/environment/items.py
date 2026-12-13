@@ -70,6 +70,13 @@ class Item(Usable):
         (:attr:`environment.types.PassiveScope.CARRIED`). Defaults to ``PassiveScope.EQUIPPED``.
     :type passive_scope: :class:`environment.types.PassiveScope`, optional
 
+    :param consume_chance: Probability of being lost at each use (see :class:`environment.status.Usable`). Defaults to 0.
+    :type consume_chance: float, optional
+
+    :param consume_effect: Effect applied when the item is consumed by its use, once it is removed (ex : a bottle of water
+        giving an empty bottle). None if nothing happens. Defaults to None.
+    :type consume_effect: :data:`environment.types.Effect`, optional
+
     :raises ValueError: If ``sell_price`` is less than 0
     """
 
@@ -77,11 +84,13 @@ class Item(Usable):
                  discard_effect:Effect|None = None, use_condition:Condition|None = None, use_effect:Effect|None = None,
                  sell_price:int|None = None, throw_damage:int|None = None, usable:bool = False,
                  usable_combat:bool = False, slot:str|None = None, discardable:bool = True,
-                 passives:list[Passive]|None = None, passive_scope:PassiveScope = PassiveScope.EQUIPPED, tags:set[str]|None = None):
+                 passives:list[Passive]|None = None, passive_scope:PassiveScope = PassiveScope.EQUIPPED, tags:set[str]|None = None,
+                 consume_chance:float = 0, consume_effect:Effect|None = None):
 
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, use_condition=use_condition, use_effect=use_effect,
-                         passives=passives, tags=tags)
+                         passives=passives, tags=tags, consume_chance=consume_chance,
+                         consume_effect=consume_effect)
         
         self.sell_price = sell_price
         self.throw_damage = throw_damage

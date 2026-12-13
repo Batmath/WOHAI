@@ -1,6 +1,12 @@
 from environment import event
 from environment.enemies import Enemy
-import random
+from environment.status import ConditionsUnmet
+from environment.types import BLACK_MARKET, StatName
+import copy
+
+MAX_ACTIVE_SUB_LOCATIONS = 2
+"""Number of sub-locations of a location that can be active at once, when City Planning applies to it."""
+
 
 class Location():
     """
@@ -45,6 +51,12 @@ class Location():
         Defaults to a new empty list.
     :type sub_locations: list[:class:`Location`] | None, optional
 
+    :param default_sub_locations: Sub-locations active at the start of a run, among ``sub_locations``, when only
+        :data:`MAX_ACTIVE_SUB_LOCATIONS` of them can be active at once (City Planning, ex : Downtown). Those active now are
+        in the game state (see :meth:`environment.gamestate.GameState.active_sub_locations`). None if all of them are
+        always active (ex : the tiles of a mansion). Defaults to None.
+    :type default_sub_locations: list[:class:`Location`] | None, optional
+
     :param enclosed: Indicates if, when a mystery sends the player to search this location, the player is shut inside
         it : only its sub-locations can be investigated until what is searched for is found (ex : a mansion of 3x3
         tiles). Defaults to False.
@@ -62,13 +74,16 @@ class Location():
     :raises TypeError: If ``events``, ``ennemies``, ``actions``, ``sub_locations`` or ``visit_cost`` is neither a list
         nor None
     :raises ValueError: If the location is enclosed but has no sub-location
+    :raises ValueError: If ``default_sub_locations`` has more than :data:`MAX_ACTIVE_SUB_LOCATIONS` locations, or one that
+        isn't in ``sub_locations``
     :raises ValueError: If ``check_modifier`` is negative
     """
 
     def __init__(self, events:list[event.Event]|None = None, ennemies:list[Enemy]|None = None,
                  actions:list[event.Choice]|None = None, investigable:bool = True, check_modifier:int = 0,
                  name:str = "", can_rest:bool = True, has_storage:bool = True, sub_locations:list|None = None,
-                 enclosed:bool = False, single_visit:bool = False, visit_cost:list|None = None):
+                 enclosed:bool = False, single_visit:bool = False, visit_cost:list|None = None,
+                 default_sub_locations:list|None = None):
         for arg_name, value in (("events", events), ("ennemies", ennemies), ("actions", actions),
                                 ("sub_locations", sub_locations), ("visit_cost", visit_cost)):
             if value is not None and not isinstance(value, list):
@@ -83,12 +98,36 @@ class Location():
         self.can_rest = can_rest
         self.has_storage = has_storage
         self.sub_locations = list(sub_locations or [])
+        # The location each sub-location is in, None for a location of the city
+        self.parent:Location|None = None
+        for sub_location in self.sub_locations:
+            sub_location.parent = self
+        self.default_sub_locations = None if default_sub_locations is None else list(default_sub_locations)
+        if default_sub_locations is not None:
+            if len(default_sub_locations) > MAX_ACTIVE_SUB_LOCATIONS:
+                raise ValueError(f"Location error : at most {MAX_ACTIVE_SUB_LOCATIONS} sub-locations of \"{name}\" can be active")
+            if any(sub_location not in self.sub_locations for sub_location in default_sub_locations):
+                raise ValueError(f"Location error : a default sub-location of \"{name}\" isn't one of its sub-locations")
         if enclosed and not self.sub_locations:
             raise ValueError(f"Location error : \"{name}\" is enclosed, so it needs sub-locations")
         self.enclosed = enclosed
         self.single_visit = single_visit
         self.visit_cost = list(visit_cost or [])
         self.check_modifier = check_modifier
+
+    def on_visit(self, state) -> None:
+        """What happens when the character enters the location, once the visit is paid (see
+        :meth:`environment.gamestate.GameState.visit`). Nothing here : a subclass can redefine it (ex : a shop drawing its
+        offer).
+
+        :param state: The current game state
+        :type state: :class:`environment.gamestate.GameState`
+        """
+
+    def _check_inside(self, state) -> None:
+        """:raises ConditionsUnmet: If the character isn't at this location"""
+        if state.location is not self:
+            raise ConditionsUnmet(f"The character isn't in \"{self.name}\"")
 
     def available_actions(self, state) -> list[event.Choice]:
         """Returns the actions of the location that the player can currently pick.
@@ -127,17 +166,24 @@ class Location():
 
 class ShopLocation(Location):
     """
-    A shop : a location where the player can buy one item among those offered.
+    A shop. The rules of the game are :
 
-    The offer is drawn from the stock of the shop by :meth:`restock`, with the random generator given (ex : the shop
-    generator of the game state), so that the same seed gives the same offers. The items of the stock are models : the
-    player buys a copy of them (see :func:`environment.modifiers.object_change`), so a price or a purchase never changes
-    them.
+    - the offer is drawn again at each visit, and can be drawn again for some Doom (:meth:`reroll`) ;
+    - buying an item of the offer makes the character leave the shop (:meth:`buy`), but not buying a surprise discount item
+      (:meth:`buy_discount`) ;
+    - one more item is drawn, but it is hidden : it only appears in :meth:`visible_offer` for a character that has a status
+      with the tag :data:`environment.types.BLACK_MARKET` (ex : the Yakuza Card).
+
+    The shop itself never changes, since it is shared between the runs : the offer of a run is in its game state. The items
+    of the stock are models, and the player receives a copy of them.
+
+    The prices can be modified by the statuses (see :meth:`environment.gamestate.GameState.price`), ex : a town status
+    raising all of them.
 
     :param stock: Items the shop can offer, each with its price in funds.
     :type stock: list[tuple[:class:`environment.items.Item`, int]]
 
-    :param offer_size: Number of items offered at once. Defaults to 5.
+    :param offer_size: Number of items offered at once, without the hidden one. Defaults to 5.
     :type offer_size: int, optional
 
     :param discount_items: Items that can be bought as "discount items", one drawn at random each time. None or empty if
@@ -153,14 +199,19 @@ class ShopLocation(Location):
     :param visit_cost: What entering the shop costs (see :class:`Location`). Defaults to none.
     :type visit_cost: list[:class:`environment.modifiers.Impact`], optional
 
+    :param reroll_doom: Doom added when the offer is drawn again. None if it can't be (ex : a vending machine). Defaults
+        to 3.
+    :type reroll_doom: int, optional
+
+    :param hidden_item: Indicates if the shop has the additional hidden item. Defaults to True.
+    :type hidden_item: bool, optional
+
     :raises ValueError: If a price is negative, or if ``offer_size`` isn't positive
     """
-    # TODO : Buying, rerolling the offer (+3% Doom) and the difficulty raising the prices, with the game state.
-    # TODO : The Yakuza Card also removes the [ILLICIT] tag of the items (they can then be sold).
 
     def __init__(self, stock:list, offer_size:int = 5, discount_items:list|None = None, discount_price:int = 1,
-                 name:str = "", visit_cost:list|None = None):
-        super().__init__(name=name, visit_cost=visit_cost)
+                 name:str = "", visit_cost:list|None = None, reroll_doom:int|None = 3, hidden_item:bool = True):
+        super().__init__(name=name, visit_cost=visit_cost, investigable=False)
         if offer_size <= 0:
             raise ValueError(f"ShopLocation error : offer_size must be positive, not {offer_size}")
         if any(price < 0 for _, price in stock) or discount_price < 0:
@@ -169,34 +220,87 @@ class ShopLocation(Location):
         self.offer_size = offer_size
         self.discount_items = list(discount_items or [])
         self.discount_price = discount_price
-        self.offer:list = []
+        self.reroll_doom = reroll_doom
+        self.hidden_item = hidden_item
 
-    def restock(self, rng:random.Random, yakuza_card:bool = False) -> list:
-        """Draws a new offer from the stock, without the same item twice. With the Yakuza Card (perk), one more item is
-        offered.
+    def on_visit(self, state) -> None:
+        """Draws a new offer : it changes at each visit, even if nothing was bought."""
+        self._draw_offer(state)
 
-        :param rng: Random generator used for the draw
-        :type rng: random.Random
+    def _draw_offer(self, state) -> None:
+        """Draws the offer in the game state, without the same item twice. The hidden item is always drawn, whether the
+        character can see it or not, and is the last one.
+        """
+        size = self.offer_size + (1 if self.hidden_item else 0)
+        state.shop_offer = state.shop_rng.sample(self.stock, min(size, len(self.stock)))
 
-        :param yakuza_card: Indicates whether the player has the Yakuza Card. Defaults to False.
-        :type yakuza_card: bool, optional
+    def visible_offer(self, state) -> list:
+        """Returns the items the character can see, with their current prices. It is the only offer to show, to a player or
+        to a model : the hidden item isn't in it unless the character can see it.
 
-        :return: The new offer, also stored in ``offer`` : the items with their prices
+        :param state: The current game state
+        :type state: :class:`environment.gamestate.GameState`
+
         :rtype: list[tuple[:class:`environment.items.Item`, int]]
+
+        :raises ConditionsUnmet: If the character isn't in the shop
         """
-        size = min(self.offer_size + (1 if yakuza_card else 0), len(self.stock))
-        self.offer = rng.sample(self.stock, size)
-        return self.offer
+        self._check_inside(state)
+        offer = state.shop_offer if state.character.has_tag(BLACK_MARKET) else state.shop_offer[:self.offer_size]
+        return [(item, state.price(item, price, "buy")) for item, price in offer]
 
-    def draw_discount_item(self, rng:random.Random):
-        """Draws the discount item bought this time, with its price. It doesn't change the item itself.
+    def buy(self, state, item) -> None:
+        """Buys an item of the offer. The character then leaves the shop : it goes back to the location the shop is in.
 
-        :param rng: Random generator used for the draw
-        :type rng: random.Random
+        :param state: The current game state
+        :type state: :class:`environment.gamestate.GameState`
 
-        :return: The item and its price, or None if the shop has no discount items
-        :rtype: tuple[:class:`environment.items.Item`, int] | None
+        :param item: The item, as given by :meth:`visible_offer`
+        :type item: :class:`environment.items.Item`
+
+        :raises ValueError: If the item isn't in the visible offer
+        :raises ConditionsUnmet: If the character isn't in the shop, or hasn't enough funds
         """
+        price = next((price for offered, price in self.visible_offer(state) if offered is item), None)
+        if price is None:
+            raise ValueError(f"\"{item.name}\" isn't offered by \"{self.name}\"")
+        state.pay(price, f"Buys {item.name}")
+        state.gain(copy.deepcopy(item))
+        state.location = self.parent
+        state.check_stats()
+
+    def buy_discount(self, state):
+        """Buys a discount item, drawn at random : the player doesn't know it before paying. There is no limit.
+
+        :param state: The current game state
+        :type state: :class:`environment.gamestate.GameState`
+
+        :return: The item gained
+        :rtype: :class:`environment.items.Item`
+
+        :raises ConditionsUnmet: If the character isn't in the shop or hasn't enough funds, or if the shop has no discount
+            items
+        """
+        self._check_inside(state)
         if not self.discount_items:
-            return None
-        return rng.choice(self.discount_items), self.discount_price
+            raise ConditionsUnmet(f"\"{self.name}\" has no discount items")
+        item = copy.deepcopy(state.shop_rng.choice(self.discount_items))
+        state.pay(state.price(item, self.discount_price, "buy"), f"Buys a discount item : {item.name}")
+        state.gain(item)
+        return item
+
+    def reroll(self, state) -> None:
+        """Draws the offer again, for ``reroll_doom`` Doom, then checks the end of the run.
+
+        :param state: The current game state
+        :type state: :class:`environment.gamestate.GameState`
+
+        :raises ConditionsUnmet: If the character isn't in the shop, or if its offer can't be drawn again
+        """
+        self._check_inside(state)
+        if self.reroll_doom is None:
+            raise ConditionsUnmet(f"The offer of \"{self.name}\" can't be drawn again")
+        state.change_stat(StatName.DOOM, self.reroll_doom, "reroll")
+        state.log.append(f"Rerolls the offer (+{self.reroll_doom} DOOM)")
+        self._draw_offer(state)
+        state.check_stats()

@@ -41,11 +41,16 @@ class Injury(Status):
     :param passives: Passive effects of the injury, which count for as long as the character has it
         (see :mod:`environment.passives`). Defaults to a new empty list.
     :type passives: list[:class:`environment.passives.Passive`], optional
+
+    :param until_mystery_end: Indicates if the injury disappears by itself at the end of the mystery. Defaults to False.
+    :type until_mystery_end: bool, optional
     """
     def __init__(self, severity:int, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
-                 discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None):
+                 discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None,
+                 until_mystery_end:bool = False):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
-                         discardable=discardable, passives=passives, tags=tags)
+                         discardable=discardable, passives=passives, tags=tags,
+                         until_mystery_end=until_mystery_end)
         self.severity = severity
 
 class Curse(Status):
@@ -74,11 +79,16 @@ class Curse(Status):
     :param passives: Passive effects of the curse, which count for as long as the character has it
         (see :mod:`environment.passives`). Defaults to a new empty list.
     :type passives: list[:class:`environment.passives.Passive`], optional
+
+    :param until_mystery_end: Indicates if the curse disappears by itself at the end of the mystery. Defaults to False.
+    :type until_mystery_end: bool, optional
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
-                 discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None):
+                 discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None,
+                 until_mystery_end:bool = False):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
-                         discardable=discardable, passives=passives, tags=tags)
+                         discardable=discardable, passives=passives, tags=tags,
+                         until_mystery_end=until_mystery_end)
 
 class Spell(Usable):
     """
@@ -115,13 +125,22 @@ class Spell(Usable):
     :param passives: Passive effects of the spell, which count for as long as the character knows it
         (see :mod:`environment.passives`). Defaults to a new empty list.
     :type passives: list[:class:`environment.passives.Passive`], optional
+
+    :param consume_chance: Probability of being lost at each use (see :class:`environment.status.Usable`). Defaults to 0.
+    :type consume_chance: float, optional
+
+    :param consume_effect: Effect applied when the status is consumed by its use, once it is removed (ex : a bottle of water
+        giving an empty bottle). None if nothing happens. Defaults to None.
+    :type consume_effect: :data:`environment.types.Effect`, optional
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, use_condition:Condition|None = None, use_effect:Effect|None = None,
-                 reason_cost:int=0, discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None):
+                 reason_cost:int=0, discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None,
+                 consume_chance:float = 0, consume_effect:Effect|None = None):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, use_condition=use_condition, use_effect=use_effect,
-                         passives=passives, tags=tags)
+                         passives=passives, tags=tags, consume_chance=consume_chance,
+                         consume_effect=consume_effect)
         self.reason_cost = reason_cost
 
 class Ally(Usable):
@@ -156,13 +175,22 @@ class Ally(Usable):
     :param passives: Passive effects of the ally, which count for as long as the ally is with the character
         (see :mod:`environment.passives`). Defaults to a new empty list.
     :type passives: list[:class:`environment.passives.Passive`], optional
+
+    :param consume_chance: Probability of being lost at each use (see :class:`environment.status.Usable`). Defaults to 0.
+    :type consume_chance: float, optional
+
+    :param consume_effect: Effect applied when the status is consumed by its use, once it is removed (ex : a bottle of water
+        giving an empty bottle). None if nothing happens. Defaults to None.
+    :type consume_effect: :data:`environment.types.Effect`, optional
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, use_condition:Condition|None = None, use_effect:Effect|None = None,
-                 discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None):
+                 discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None,
+                 consume_chance:float = 0, consume_effect:Effect|None = None):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, use_condition=use_condition, use_effect=use_effect,
-                         passives=passives, tags=tags)
+                         passives=passives, tags=tags, consume_chance=consume_chance,
+                         consume_effect=consume_effect)
 
 class Perk(Status):
     """
@@ -193,10 +221,6 @@ class Perk(Status):
 
     :raises ValueError: If the perk is instant but has passives or rules, which would never count
     """
-    # TODO : The level up : draw three perks among those that can be offered (rerolling costs 4% Doom), apply the
-    #        gain_impacts of the one chosen, and give a copy of it unless it is instant. The player also chooses a stat
-    #        to raise, or to recover Stamina or Reason : it isn't a perk, only a change of the current value.
-
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, discardable:bool = False, passives:list[Passive]|None = None,
                  specific_character:int|None = None, instant:bool = False, gain_impacts:list["Impact"]|None = None, tags:set[str]|None = None):

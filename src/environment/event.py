@@ -118,11 +118,14 @@ class Scene:
         return not self.choices
 
     def apply(self, state) -> None:
-        """Applies every impact of the scene to the game state, in order.
+        """Applies every impact of the scene to the game state, in order, and writes the scene in the log of the run
+        (ex : ``"You rest. (+3 STA, +3 REA)"``).
 
         :param state: The current game state, which contains the character
         :type state: :class:`environment.gamestate.GameState`
         """
+        changes = ", ".join(impact.describe() for impact in self.impacts)
+        state.log.append(f"{self.text} ({changes})" if changes else self.text)
         for impact in self.impacts:
             impact.apply(state)
 

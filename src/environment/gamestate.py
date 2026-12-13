@@ -5,15 +5,18 @@ the run is over.
 Every effect and condition of the game receives the game state as its only argument (see :data:`environment.types.Effect`
 and :data:`environment.types.Condition`).
 """
+import copy
 import random
 from dataclasses import dataclass
 
 from environment.character import MAX_DOOM
-from environment.conditions import God, Perk
+from environment.conditions import God, Perk, Spell
 from environment.event import skill_check_passes
+from environment.items import Item
+from environment.location import MAX_ACTIVE_SUB_LOCATIONS
 from environment.mystery import MysteryProgress
-from environment.status import ConditionsUnmet, Status
-from environment.types import StatName, Timeline, Trigger
+from environment.status import ConditionsUnmet, Status, Usable
+from environment.types import BLACK_MARKET, ILLICIT, StatName, Timeline, Trigger
 
 ZERO_TRIGGERS = {StatName.STA: Trigger.ON_STAMINA_ZERO, StatName.REA: Trigger.ON_REASON_ZERO}
 """Trigger emitted when each stat falls to 0 or below (see :meth:`GameState.check_stats`)."""
@@ -21,10 +24,23 @@ ZERO_TRIGGERS = {StatName.STA: Trigger.ON_STAMINA_ZERO, StatName.REA: Trigger.ON
 LAST_STAND_LIMIT = -5
 """In Last Stand, during a battle, Stamina or Reason can go down to this value without the character dying."""
 
-# TODO : use(obj) : check the use condition (raise ConditionsUnmet otherwise), apply the use effect, pay the cost
-#        (ex : the Reason cost of a spell), and remove the object if it is consumed. Works for items, spells and allies.
-# TODO : discard(obj) : check discardable and the discard condition, apply the discard effect, then call
-#        character.remove(obj). Works for items, allies, curses, injuries...
+INVESTIGATION_EXP = 2
+"""Experience given by each investigation."""
+
+MYSTERY_EXP = 30
+"""Experience given when a mystery is solved."""
+
+OFFERED_PERKS = 3
+"""Number of perks offered at each level up."""
+
+PERK_REROLL_DOOM = 4
+"""Doom added when the perks offered are drawn again."""
+
+# TODO : The Stamina or Reason recovered depends on the difficulty (3, 4 or 5), once the difficulty exists.
+LEVEL_UP_GAINS = {StatName.STR: 1, StatName.DEX: 1, StatName.PER: 1, StatName.KNW: 1, StatName.CHA: 1, StatName.LCK: 1,
+                  StatName.STA: 4, StatName.REA: 4}
+"""What a level up adds to the current value of the stat chosen."""
+
 # TODO : battle : a BattleState (enemies, turn, timeline, queued actions, is_bracing, last_stand...) during a combat.
 #        It gives combat effects a place to act (ex : lowering the enemy's power).
 
@@ -57,14 +73,39 @@ class CheckContext:
     passed: bool
 
 @dataclass
-class GainContext:
+class ObjectContext:
     """
-    Details of an item or status just gained by the character (trigger ``ON_GAIN``). A rule can take it back
-    (ex : ``state.character.remove(state.context.obj)``).
+    The item or status concerned by the triggers ``ON_GAIN``, ``ON_USE`` and ``ON_DISCARD``. A rule can take back one just
+    gained (ex : ``state.character.remove(state.context.obj)``).
 
-    :param obj: The item or status gained.
+    :param obj: The item or status gained, used or discarded.
     """
     obj: object
+
+@dataclass
+class ExpChangeContext:
+    """
+    Details of experience about to be gained or lost (trigger ``BEFORE_EXP_CHANGE``). A rule can change ``amount`` (ex : 0
+    for a character that can't gain any).
+
+    :param amount: The amount about to be added (negative for a loss).
+    """
+    amount: int
+
+@dataclass
+class PriceContext:
+    """
+    Details of a price about to be shown or paid (trigger ``BEFORE_PRICE``). A rule can change ``amount``.
+
+    :param obj: What is paid for : the item bought.
+    :param base: The price before any change.
+    :param amount: The price, as changed by the rules.
+    :param kind: ``"buy"`` in a shop.
+    """
+    obj: object
+    base: int
+    amount: int
+    kind: str
 
 
 class GameState:
@@ -102,19 +143,44 @@ class GameState:
         run (see :meth:`finish_mystery`). Defaults to none.
     :type town_effects: list[:class:`environment.status.Status`], optional
 
+    :param perks: Perks that can be drawn at a level up. Defaults to none.
+    :type perks: list[:class:`environment.conditions.Perk`], optional
+
+    :param filler_perk: Perk filling the places left when fewer than three can be offered (Final Stretch in the game). None
+        to leave them empty. Defaults to None.
+    :type filler_perk: :class:`environment.conditions.Perk`, optional
+
+    :param all_perks: Option of the game : the perks exclusive to a character can be offered to every character. Defaults
+        to False.
+    :type all_perks: bool, optional
+
     The town statuses that are active are in ``town_statuses``. They are ordinary statuses : their rules react like those
     of the character (see :meth:`emit`). A condition can also test if one is active (see :meth:`has_town_status`).
     """
 
     def __init__(self, character, seed:int = 0, location = None, last_stand:bool = False,
                  timeline:Timeline = Timeline.A, god:God|None = None, global_events:list|None = None,
-                 town_effects:list[Status]|None = None):
+                 town_effects:list[Status]|None = None, perks:list[Perk]|None = None, filler_perk:Perk|None = None,
+                 all_perks:bool = False):
         self.character = character
         self.seed = seed
         self.event_rng = random.Random(f"{seed}-events")
         self.shop_rng = random.Random(f"{seed}-shop")
         self.combat_rng = random.Random(f"{seed}-combat")
         self.town_rng = random.Random(f"{seed}-town")
+        self.perk_rng = random.Random(f"{seed}-perks")
+        self.perks = list(perks or [])
+        self.filler_perk = filler_perk
+        self.all_perks = all_perks
+        # The perks to choose from while a level up is in progress, None otherwise
+        self.offered_perks:list[Perk]|None = None
+        # The active sub-locations of each location changed with City Planning, and whether they can still be changed
+        self.city_planning:dict = {}
+        self.city_planning_open = True
+        # Offer of the shop visited, the hidden item included (see ShopLocation.visible_offer)
+        self.shop_offer:list = []
+        # The choices picked and the scenes reached during the run, in order
+        self.log:list[str] = []
         self.god = god
         self.global_events = list(global_events or [])
         self.town_effects = list(town_effects or [])
@@ -194,6 +260,15 @@ class GameState:
         if not context.cancelled and context.amount:
             self.character.change_stat(stat, context.amount)
 
+    def change_exp(self, amount:int) -> None:
+        """Changes the experience of the character, never below 0, after announcing it (``BEFORE_EXP_CHANGE``).
+
+        :param amount: The amount to add (negative for a loss)
+        :type amount: int
+        """
+        amount = self.announce(Trigger.BEFORE_EXP_CHANGE, ExpChangeContext(amount)).amount
+        self.character.exp = max(0, self.character.exp + amount)
+
     def gain(self, obj) -> None:
         """Gives an item or a status to the character (see :meth:`environment.character.Character.add`), then announces
         it (``ON_GAIN``) : a status can take it back (ex : a background removing every human ally gained).
@@ -206,7 +281,7 @@ class GameState:
         """
         if not (isinstance(obj, Perk) and obj.instant):
             self.character.add(obj)
-            self.announce(Trigger.ON_GAIN, GainContext(obj))
+            self.announce(Trigger.ON_GAIN, ObjectContext(obj))
         if isinstance(obj, Perk):
             for impact in obj.gain_impacts:
                 impact.apply(self)
@@ -237,11 +312,322 @@ class GameState:
 
         :param location: The location visited
         :type location: :class:`environment.location.Location`
+
+        :raises ConditionsUnmet: If it is a sub-location that isn't active (see :meth:`toggle_sub_location`)
         """
+        if location.parent is not None and location not in self.active_sub_locations(location.parent):
+            raise ConditionsUnmet(f"\"{location.name}\" isn't active : it has to be enabled in City Planning")
         self.location = location
         for impact in location.visit_cost:
             impact.apply(self)
         self.check_stats()
+        if not self.is_over:
+            location.on_visit(self)
+
+    def price(self, obj, base:int, kind:str) -> int:
+        """Returns a price once modified by the statuses, which are announced it (``BEFORE_PRICE``), ex : a town status
+        raising the prices of the shops, a perk lowering them.
+
+        :param obj: What is paid for (an item)
+        :type obj: :class:`environment.status.Status`
+
+        :param base: The price before any change
+        :type base: int
+
+        :param kind: ``"buy"`` in a shop
+        :type kind: str
+
+        :return: The price to pay, never below 0
+        :rtype: int
+        """
+        return max(0, self.announce(Trigger.BEFORE_PRICE, PriceContext(obj, base, base, kind)).amount)
+
+    def pay(self, price:int, reason:str) -> None:
+        """Pays a price in funds and writes it in the log.
+
+        :param price: The price
+        :type price: int
+
+        :param reason: What is paid for, for the log (ex : ``"Buys Knife"``)
+        :type reason: str
+
+        :raises ConditionsUnmet: If the character hasn't enough funds (nothing is paid)
+        """
+        if self.character.funds < price:
+            raise ConditionsUnmet(f"Not enough funds : {price} needed, the character has {self.character.funds}")
+        self.character.funds -= price
+        self.log.append(f"{reason} (-{price} FND)")
+
+    def investigate(self, location):
+        """Investigates a location, the main action of the game :
+
+        1. pays the visit (see :meth:`visit`) and announces it (``ON_INVESTIGATION``) ;
+        2. gives :data:`INVESTIGATION_EXP` experience ;
+        3. finds the event : the one of the mystery if it is the location the mystery asks for, otherwise one drawn at the
+           location (see :meth:`environment.location.Location.draw_event`) ;
+        4. applies its first scene. Its choices are then played with :meth:`pick`.
+
+        :param location: The location investigated
+        :type location: :class:`environment.location.Location`
+
+        :return: The event shown. None if the run ended before it, or if no event can happen there
+        :rtype: :class:`environment.event.Event` | None
+
+        :raises ValueError: If the location can't be investigated, or not during this mystery (nothing is paid)
+        :raises ConditionsUnmet: If it is a sub-location that isn't active (nothing is paid)
+        """
+        if not location.investigable:
+            raise ValueError(f"\"{location.name}\" can't be investigated")
+        if self.mystery is not None and not self.mystery.allowed(location):
+            raise ValueError(f"\"{location.name}\" can't be investigated now during \"{self.mystery.mystery.name}\"")
+        self.visit(location)
+        self.emit(Trigger.ON_INVESTIGATION)
+        self.check_stats()
+        if self.is_over:
+            return None
+        self.change_exp(INVESTIGATION_EXP)
+        event = self.mystery.investigate(location) if self.mystery is not None else None
+        if event is None:
+            event = location.draw_event(self)
+        if event is not None:
+            event.start.apply(self)
+            self.check_stats()
+        return event
+
+    def active_sub_locations(self, location) -> list:
+        """Returns the sub-locations of a location that can be visited now : all of them, or those chosen in City Planning if
+        the location is limited (see ``default_sub_locations`` in :class:`environment.location.Location`).
+
+        :param location: The location
+        :type location: :class:`environment.location.Location`
+
+        :rtype: list[:class:`environment.location.Location`]
+        """
+        if location.default_sub_locations is None:
+            return list(location.sub_locations)
+        return list(self.city_planning.get(location, location.default_sub_locations))
+
+    def toggle_sub_location(self, sub_location) -> None:
+        """City Planning : disables a sub-location if it is active, enables it otherwise. In the game, it is done once, at the
+        start of the run (the first time the character goes home), until :meth:`close_city_planning`.
+
+        :param sub_location: The sub-location to enable or disable
+        :type sub_location: :class:`environment.location.Location`
+
+        :raises ValueError: If City Planning doesn't apply to it
+        :raises ConditionsUnmet: If City Planning is closed, or if it has to be enabled but
+            :data:`environment.location.MAX_ACTIVE_SUB_LOCATIONS` are already active : another one has to be disabled first
+        """
+        # TODO : The Neighbor enables itself again after being disabled.
+        if not self.city_planning_open:
+            raise ConditionsUnmet("City Planning can't be changed anymore during this run")
+        location = sub_location.parent
+        if location is None or location.default_sub_locations is None:
+            raise ValueError(f"City Planning doesn't apply to \"{sub_location.name}\"")
+        active = self.active_sub_locations(location)
+        if sub_location in active:
+            active.remove(sub_location)
+        elif len(active) >= MAX_ACTIVE_SUB_LOCATIONS:
+            raise ConditionsUnmet(f"\"{location.name}\" already has {len(active)} active sub-locations : disable one first")
+        else:
+            active.append(sub_location)
+        self.city_planning[location] = active
+
+    def close_city_planning(self) -> None:
+        """Confirms City Planning : the active sub-locations can't be changed anymore during the run."""
+        self.city_planning_open = False
+
+    def _check_owned(self, obj, kinds:tuple = (Usable,)) -> None:
+        """Checks that an object can be used or discarded by the character.
+
+        :param obj: The object
+        :param kinds: The classes accepted. Defaults to the usable ones (item, spell, ally)
+        :type kinds: tuple[type, ...], optional
+
+        :raises TypeError: If it isn't one of these classes
+        :raises ValueError: If the character doesn't have it
+        """
+        if not isinstance(obj, kinds):
+            raise TypeError(f"A {type(obj).__name__} can't be used, discarded or sold by the player")
+        if not self.character.has(obj):
+            raise ValueError(f"The character doesn't have \"{obj.name}\"")
+
+    def can_use(self, obj) -> bool:
+        """Checks if the character can use an item, a spell or an ally now : an item has to be carried (not in the storage)
+        and usable (in combat, or out of it), and the use condition has to be met.
+
+        :param obj: The item, spell or ally, owned by the character
+        :type obj: :class:`environment.status.Usable`
+
+        :rtype: bool
+        """
+        if isinstance(obj, Item):
+            if not (obj.usable if self.battle is None else obj.usable_combat):
+                return False
+            if any(obj is stored for stored in self.character.storage):
+                return False
+        return obj.use_effect is not None and (obj.use_condition is None or bool(obj.use_condition(self)))
+
+    def use(self, obj) -> None:
+        """Uses an item, a spell or an ally : pays the Reason cost of a spell, applies the use effect, then removes the
+        object (after announcing it, ``ON_USE``) if it is consumed (see ``consume_chance`` in :class:`environment.status.Usable`). Its
+        ``consume_effect`` is then applied (ex : gaining an empty bottle). It doesn't count as discarded.
+
+        It doesn't check the death : in the game, a spell can bring the maximum Stamina below 0, and the character only
+        dies once the player leaves the screen (see :meth:`check_stats`).
+
+        :param obj: The item, spell or ally used
+        :type obj: :class:`environment.status.Usable`
+
+        :raises TypeError: If it isn't an item, a spell or an ally
+        :raises ValueError: If the character doesn't have it
+        :raises ConditionsUnmet: If it can't be used now (see :meth:`can_use`)
+        """
+        self._check_owned(obj)
+        if not self.can_use(obj):
+            raise ConditionsUnmet(f"\"{obj.name}\" can't be used now")
+        if isinstance(obj, Spell) and obj.reason_cost:
+            self.change_stat(StatName.REA, -obj.reason_cost, "spell")
+        obj.use_effect(self)
+        self.announce(Trigger.ON_USE, ObjectContext(obj))
+        # It may already have been removed by the effect
+        if obj.consume_chance and self.event_rng.random() < obj.consume_chance and self.character.has(obj):
+            self.character.remove(obj)
+            if obj.consume_effect is not None:
+                obj.consume_effect(self)
+
+    def can_discard(self, obj) -> bool:
+        """Checks if an item, a spell or an ally can be discarded now.
+
+        :param obj: The item, spell or ally, owned by the character
+        :type obj: :class:`environment.status.Usable`
+
+        :rtype: bool
+        """
+        return obj.discardable and (obj.discard_condition is None or bool(obj.discard_condition(self)))
+
+    def discard(self, obj) -> None:
+        """Discards an item, a spell, an ally (which leaves) or an effect (ex : a treatment), then applies its
+        discard effect and announces it (``ON_DISCARD``). The items discarded are
+        counted in the mystery in progress (``items_discarded``).
+
+        :param obj: The item, spell or ally discarded
+        :type obj: :class:`environment.status.Usable`
+
+        :raises TypeError: If it is something else (an injury or a curse has to be healed)
+        :raises ValueError: If the character doesn't have it
+        :raises ConditionsUnmet: If it can't be discarded now (see :meth:`can_discard`)
+        """
+        # A plain Status is an effect : the injuries, curses and perks can't be discarded by the player
+        self._check_owned(obj, (Usable, Status) if type(obj) is Status else (Usable,))
+        if not self.can_discard(obj):
+            raise ConditionsUnmet(f"\"{obj.name}\" can't be discarded now")
+        self.character.remove(obj)
+        if isinstance(obj, Item) and self.mystery is not None:
+            self.mystery.items_discarded += 1
+        if obj.discard_effect is not None:
+            obj.discard_effect(self)
+        self.announce(Trigger.ON_DISCARD, ObjectContext(obj))
+
+    def can_sell(self, item) -> bool:
+        """Checks if the character can sell an item now : anywhere, except during a battle. The item needs a selling price,
+        and an item tagged :data:`environment.types.ILLICIT` a status tagged :data:`environment.types.BLACK_MARKET` (ex : the
+        Yakuza Card).
+
+        :param item: The item, owned by the character
+        :type item: :class:`environment.items.Item`
+
+        :rtype: bool
+        """
+        allowed = ILLICIT not in item.tags or self.character.has_tag(BLACK_MARKET)
+        return self.battle is None and item.sell_price is not None and allowed
+
+    def sell(self, item) -> None:
+        """Sells an item of the character for its ``sell_price``. It doesn't count as discarded.
+
+        :param item: The item sold
+        :type item: :class:`environment.items.Item`
+
+        :raises TypeError: If it isn't an item
+        :raises ValueError: If the character doesn't have it
+        :raises ConditionsUnmet: If it can't be sold now (see :meth:`can_sell`)
+        """
+        self._check_owned(item, (Item,))
+        if not self.can_sell(item):
+            raise ConditionsUnmet(f"\"{item.name}\" can't be sold now")
+        self.character.remove(item)
+        self.character.funds += item.sell_price
+        self.log.append(f"Sells {item.name} (+{item.sell_price} FND)")
+
+    def draw_perks(self) -> list[Perk]:
+        """Draws the perks offered at a level up, without the same one twice, among those the character can have (see
+        :meth:`environment.conditions.Perk.can_be_offered`) : the generic ones and its own, or all of them with the option
+        ``all_perks``. The places left are filled with ``filler_perk``.
+
+        :rtype: list[:class:`environment.conditions.Perk`]
+        """
+        possible = [perk for perk in self.perks if perk.can_be_offered(self.character, self.all_perks)]
+        drawn = self.perk_rng.sample(possible, min(OFFERED_PERKS, len(possible)))
+        if self.filler_perk is not None:
+            drawn += [self.filler_perk] * (OFFERED_PERKS - len(drawn))
+        return drawn
+
+    def start_level_up(self) -> list[Perk]:
+        """Starts a level up : draws the perks offered, stored in ``offered_perks``. It has to be finished with
+        :meth:`level_up`.
+
+        :return: The perks offered
+        :rtype: list[:class:`environment.conditions.Perk`]
+
+        :raises ConditionsUnmet: If the character hasn't enough experience, or if a level up is already in progress
+        """
+        if self.offered_perks is not None:
+            raise ConditionsUnmet("A level up is already in progress")
+        if not self.character.can_level_up():
+            raise ConditionsUnmet("The character hasn't enough experience to level up")
+        self.offered_perks = self.draw_perks()
+        return self.offered_perks
+
+    def reroll_perks(self) -> list[Perk]:
+        """Draws the perks offered again, for :data:`PERK_REROLL_DOOM` Doom.
+
+        :return: The new perks offered
+        :rtype: list[:class:`environment.conditions.Perk`]
+
+        :raises ConditionsUnmet: If no level up is in progress
+        """
+        if self.offered_perks is None:
+            raise ConditionsUnmet("No level up is in progress")
+        self.change_stat(StatName.DOOM, PERK_REROLL_DOOM)
+        self.check_stats()
+        self.offered_perks = self.draw_perks()
+        return self.offered_perks
+
+    def level_up(self, perk:Perk|None, stat:StatName) -> None:
+        """Finishes the level up : spends the experience, gives a copy of the perk chosen, and raises the stat chosen (see
+        :data:`LEVEL_UP_GAINS`).
+
+        :param perk: The perk chosen among ``offered_perks``. None only if none is offered
+        :type perk: :class:`environment.conditions.Perk` | None
+
+        :param stat: The stat raised, or Stamina or Reason to recover some
+        :type stat: :class:`environment.types.StatName`
+
+        :raises ConditionsUnmet: If no level up is in progress
+        :raises ValueError: If the perk isn't offered, or if the stat can't be raised (Doom)
+        """
+        if self.offered_perks is None:
+            raise ConditionsUnmet("No level up is in progress")
+        if not any(perk is offered for offered in self.offered_perks or [None]):
+            raise ValueError("The perk chosen isn't one of those offered")
+        if stat not in LEVEL_UP_GAINS:
+            raise ValueError(f"A level up can't raise {stat.value}")
+        self.offered_perks = None
+        self.character.exp -= self.character.level_up_exp
+        self.character.level += 1
+        if perk is not None:
+            self.gain(copy.deepcopy(perk))
+        self.change_stat(stat, LEVEL_UP_GAINS[stat])
 
     def pick(self, choice):
         """Plays a choice picked by the player : pays its cost, decides its outcome (with the check modifier of the
@@ -257,6 +643,7 @@ class GameState:
         """
         if not choice.condition_met(self):
             raise ConditionsUnmet(f"The choice \"{choice.text}\" is locked : its condition isn't met")
+        self.log.append(f"> {choice.text}")
         for impact in choice.cost:
             impact.apply(self)
         modifier = self.location.check_modifier if self.location is not None else 0
@@ -279,7 +666,12 @@ class GameState:
         return value <= 0
 
     def check_stats(self) -> None:
-        """To call once an action is fully applied. In two independent steps :
+        """Checks Stamina, Reason and Doom. In the game, it happens each time the player leaves a screen, not at each change :
+        a character at -1 Stamina dies when investigating, but also when closing the storage, and can still recover before
+        that. :meth:`visit`, :meth:`investigate` and :meth:`pick` call it ; the game loop has to call it when the player
+        closes another screen (ex : the storage).
+
+        In two independent steps :
 
         1. For each of Stamina and Reason that has fallen to 0 or below, emits its trigger (``ON_STAMINA_ZERO`` /
            ``ON_REASON_ZERO``), so that statuses can react (ex : a status restoring the stat). The stats are read again
@@ -335,8 +727,9 @@ class GameState:
         return self.mystery
 
     def finish_mystery(self, ending:str) -> None:
-        """Records the ending reached for the current mystery, which is then completed : each side quest completed gives
-        its rewards, and the town gets a new status, drawn among the ``town_effects`` that aren't active yet.
+        """Records the ending reached for the current mystery, which is then completed : it gives
+        :data:`MYSTERY_EXP` experience, each side quest completed gives its rewards, the statuses that only last until the end
+        of the mystery disappear, and the town gets a new status, drawn among the ``town_effects`` that aren't active yet.
 
         :param ending: The ending reached (ex : ``"A"``)
         :type ending: str
@@ -351,6 +744,11 @@ class GameState:
         for quest in completed:
             for impact in quest.rewards:
                 impact.apply(self)
+        self.change_exp(MYSTERY_EXP)
+        self.emit(Trigger.ON_MYSTERY_END)
+        for status in self.character.owned():
+            if status.until_mystery_end:
+                self.character.remove(status)
         self.completed_mysteries.append(self.mystery)
         self.mystery = None
         possible = [status for status in self.town_effects if not self.has_town_status(status.name)]
