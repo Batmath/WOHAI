@@ -16,6 +16,7 @@ from environment.event import skill_check_passes
 from environment.items import Item
 from environment.location import MAX_ACTIVE_SUB_LOCATIONS
 from environment.mystery import MysteryProgress
+from environment.passives import ThrowDamageBonus
 from environment.status import ConditionsUnmet, Status, Usable
 from environment.types import BLACK_MARKET, ILLICIT, StatName, Timeline, Trigger
 
@@ -30,6 +31,9 @@ INVESTIGATION_EXP = 2
 
 MYSTERY_EXP = 30
 """Experience given when a mystery is solved."""
+
+RITUAL_LENGTH = 5
+"""Number of steps of the secret ritual of a run."""
 
 OFFERED_PERKS = 3
 """Number of perks offered at each level up."""
@@ -131,7 +135,8 @@ class GameState:
     :param timeline: Timeline of the run, which chooses the route of the mysteries. Defaults to ``Timeline.A``.
     :type timeline: :class:`environment.types.Timeline`, optional
 
-    :param god: The Old God of the run, which makes its own events possible. Defaults to None.
+    :param god: The Old God of the run : its rules react during the whole run, and its own events are possible. Defaults to
+        None.
     :type god: :class:`environment.conditions.God`, optional
 
     :param global_events: Events that can happen at any location (ex : the events of the gods). Defaults to none.
@@ -156,6 +161,15 @@ class GameState:
         none.
     :type combat_actions: list[:class:`environment.battle.CombatAction`], optional
 
+    :param ritual_choices: Steps the secret ritual of the run can be made of (ex : ``("Clap", "Bow")``). The ritual itself is
+        drawn once, for the whole run : :data:`RITUAL_LENGTH` of them, with possible repetitions. It is in ``ritual``, and
+        mustn't be shown to the player or to a model. Defaults to none (no ritual).
+    :type ritual_choices: tuple[str, ...], optional
+
+    :param ritual_hint_chance: Probability that a ritual that fails reveals the next step of the secret one, from the first
+        to the last (see :meth:`reveal_ritual`). Defaults to 0.
+    :type ritual_hint_chance: float, optional
+
     The town statuses that are active are in ``town_statuses``. They are ordinary statuses : their rules react like those
     of the character (see :meth:`emit`). A condition can also test if one is active (see :meth:`has_town_status`).
     """
@@ -163,7 +177,8 @@ class GameState:
     def __init__(self, character, seed:int = 0, location = None, last_stand:bool = False,
                  timeline:Timeline = Timeline.A, god:God|None = None, global_events:list|None = None,
                  town_effects:list[Status]|None = None, perks:list[Perk]|None = None, filler_perk:Perk|None = None,
-                 all_perks:bool = False, combat_actions:list[CombatAction]|None = None):
+                 all_perks:bool = False, combat_actions:list[CombatAction]|None = None,
+                 ritual_choices:tuple[str, ...] = (), ritual_hint_chance:float = 0):
         self.character = character
         self.seed = seed
         self.event_rng = random.Random(f"{seed}-events")
@@ -175,6 +190,13 @@ class GameState:
         self.filler_perk = filler_perk
         self.all_perks = all_perks
         self.combat_actions = list(combat_actions or [])
+        self.ritual_choices = tuple(ritual_choices)
+        # Drawn with its own generator : it only depends on the seed, not on what happened before the first ritual
+        self.ritual = tuple(random.Random(f"{seed}-ritual").choices(self.ritual_choices, k=RITUAL_LENGTH)
+                            if self.ritual_choices else ())
+        self.ritual_hint_chance = ritual_hint_chance
+        # The first steps of the ritual already revealed to the player, which it can see
+        self.known_ritual:tuple[str, ...] = ()
         # The perks to choose from while a level up is in progress, None otherwise
         self.offered_perks:list[Perk]|None = None
         # The active sub-locations of each location changed with City Planning, and whether they can still be changed
@@ -205,10 +227,11 @@ class GameState:
         self.end_reason:str|None = None
         self.context = None
         self._fallen = {stat for stat in ZERO_TRIGGERS if self._value(stat) <= 0}
-        # The run starts : what the background gives once
-        if character.background is not None:
-            for impact in character.background.start_impacts:
-                impact.apply(self)
+        # The run starts : what the background and the god give once
+        for status in (character.background, god):
+            if status is not None:
+                for impact in status.start_impacts:
+                    impact.apply(self)
 
     def _value(self, stat:StatName) -> int:
         """Returns the own current value of a stat of the character (without the passive effects)."""
@@ -216,8 +239,8 @@ class GameState:
 
     def emit(self, trigger:Trigger) -> None:
         """Announces a moment of the game : every active status of the character that has a rule for it reacts (see
-        :meth:`environment.character.Character.react_to`), then the town statuses, the rules of the current mystery, and
-        the enemies of the battle.
+        :meth:`environment.character.Character.react_to`), then the god of the run, the town statuses, the rules of the
+        current mystery, and the enemies of the battle.
         Nothing happens once the run is over.
 
         :param trigger: The moment of the game that is happening
@@ -225,6 +248,8 @@ class GameState:
         """
         if not self.is_over:
             self.character.react_to(trigger, self)
+            if self.god is not None:
+                self.god.react_to(trigger, self)
             for status in tuple(self.town_statuses):
                 status.react_to(trigger, self)
             if self.mystery is not None:
@@ -461,7 +486,7 @@ class GameState:
         :raises ValueError: If the character doesn't have it
         """
         if not isinstance(obj, kinds):
-            raise TypeError(f"A {type(obj).__name__} can't be used, discarded or sold by the player")
+            raise TypeError(f"A {type(obj).__name__} can't be used, discarded, sold or thrown by the player")
         if not self.character.has(obj):
             raise ValueError(f"The character doesn't have \"{obj.name}\"")
 
@@ -509,6 +534,43 @@ class GameState:
             if obj.consume_effect is not None:
                 obj.consume_effect(self)
 
+    def can_throw(self, item) -> bool:
+        """Checks if the character can throw an item now : during a battle, an item carried that has a ``throw_damage``.
+
+        :param item: The item, owned by the character
+        :type item: :class:`environment.items.Item`
+
+        :rtype: bool
+        """
+        return (self.battle is not None and item.is_throwable
+                and not any(item is stored for stored in self.character.storage))
+
+    def throw(self, item) -> None:
+        """Throws an item at the target of the battle : it always hits, and deals its ``throw_damage`` (which can be 0), plus the
+        bonuses of the character (see :class:`environment.passives.ThrowDamageBonus`), unless the target is immune to it. It
+        isn't an action of the queue : it takes no time. The character gets it back at the end of the battle if it wins, and
+        loses it if it escapes.
+
+        :param item: The item thrown
+        :type item: :class:`environment.items.Item`
+
+        :raises TypeError: If it isn't an item
+        :raises ValueError: If the character doesn't have it
+        :raises ConditionsUnmet: If it can't be thrown now (see :meth:`can_throw`)
+        """
+        self._check_owned(item, (Item,))
+        if not self.can_throw(item):
+            raise ConditionsUnmet(f"\"{item.name}\" can't be thrown now")
+        target = self.battle.target
+        damage = item.throw_damage + sum(bonus.amount for bonus in self.character.active_passives(ThrowDamageBonus))
+        self.character.remove(item)
+        self.battle.thrown_items.append(item)
+        if target.is_immune_to(item):
+            self.log.append(f"{item.name} has no effect on {target.name}")
+            return
+        self.log.append(f"{item.name} thrown at {target.name} (-{damage})")
+        self.battle.damage(self, target, damage)
+
     def can_discard(self, obj) -> bool:
         """Checks if an item, a spell or an ally can be discarded now.
 
@@ -552,7 +614,7 @@ class GameState:
 
         :rtype: bool
         """
-        allowed = ILLICIT not in item.tags or self.character.has_tag(BLACK_MARKET)
+        allowed = ILLICIT not in item.tags or self.has_tag(BLACK_MARKET)
         return self.battle is None and item.sell_price is not None and allowed
 
     def sell(self, item) -> None:
@@ -690,13 +752,15 @@ class GameState:
         self.battle.prepare_attack(self)
 
     def end_battle(self) -> None:
-        """Ends the battle won : each enemy gives its experience and what it drops (see
+        """Ends the battle won : the items thrown are recovered, each enemy gives its experience and what it drops (see
         :meth:`environment.enemies.Enemy.roll_drops`), the victory is announced (``ON_BATTLE_END``), then the scene that follows
         is shown, if any.
 
         The death isn't checked here : in Last Stand, a character that wins below 0 can still recover before the next check
         (see :meth:`check_stats`).
         """
+        for item in self.battle.thrown_items:
+            self.character.add(item)
         for enemy in self.battle.enemies:
             self.change_exp(enemy.xp)
             for impact in enemy.roll_drops(self, self.combat_rng):
@@ -717,6 +781,17 @@ class GameState:
             raise ConditionsUnmet("There is no battle to escape from")
         self.log.append("The character escapes")
         self.battle = None
+
+    def reveal_ritual(self, steps:int) -> None:
+        """Reveals the first steps of the secret ritual to the player, for the rest of the run (``known_ritual``). It is called
+        by a ritual that fails, with a chance (``ritual_hint_chance``), or by an event (ex : someone telling the first two).
+
+        :param steps: Number of steps known from the start of the ritual. Nothing changes if the player already knows as many
+        :type steps: int
+        """
+        if len(self.known_ritual) < min(steps, len(self.ritual)):
+            self.known_ritual = self.ritual[:steps]
+            self.log.append(f"The ritual starts with : {', '.join(self.known_ritual)}")
 
     def is_lethal(self, value:int) -> bool:
         """Checks if a value of Stamina or Reason kills the character : 0 or below, or below :data:`LAST_STAND_LIMIT`
@@ -820,6 +895,18 @@ class GameState:
         possible = [status for status in self.town_effects if not self.has_town_status(status.name)]
         if possible:
             self.add_town_status(self.town_rng.choice(possible))
+
+    def has_tag(self, tag:str) -> bool:
+        """Checks if something active in the run has a tag : a status of the character (see
+        :meth:`environment.character.Character.has_tag`), a town status, or the god.
+
+        :param tag: The tag looked for
+        :type tag: str
+
+        :rtype: bool
+        """
+        return (self.character.has_tag(tag) or any(tag in status.tags for status in self.town_statuses)
+                or (self.god is not None and tag in self.god.tags))
 
     def has_town_status(self, name:str) -> bool:
         """Checks if a town status is active.

@@ -279,16 +279,25 @@ class Background(Status):
         super().__init__(name, rules=rules, discardable=False, passives=passives, tags=tags)
         self.start_impacts = list(start_impacts or [])
 
-class God():
+class God(Status):
     """
-    A god of the game. Each god is attached to a curse.
+    The Old God of a run : it lasts the whole run, and its rule changes the game. Each god is attached to a curse.
+
+    It is written as data, with what every status already has : ``rules`` for reactions (ex : each loss of Reason raises
+    Doom), and ``tags`` for what conditions test (ex : a tag preventing the character from running away, see
+    :meth:`environment.gamestate.GameState.has_tag`).
 
     :param name: Name of the god.
     :type name: str
 
-    :param curse: Curse attached to the god.
-    :type curse: :class:`Curse`
+    :param curse: Curse attached to the god. None if it has none. Defaults to None.
+    :type curse: :class:`Curse`, optional
+
+    :param start_impacts: Changes applied once, when the run starts (ex : a random spell). Defaults to a new empty list.
+    :type start_impacts: list[:class:`environment.modifiers.Impact`], optional
     """
-    def __init__(self, name, curse:Curse):
-        self.name = name
+    def __init__(self, name:str, curse:Curse|None = None, rules:list[Rule]|None = None, tags:set[str]|None = None,
+                 start_impacts:list["Impact"]|None = None):
+        super().__init__(name, rules=rules, discardable=False, tags=tags)
         self.curse = curse
+        self.start_impacts = list(start_impacts or [])

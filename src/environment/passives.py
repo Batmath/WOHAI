@@ -215,3 +215,24 @@ class ActionTimeBonus(Passive):
         """
         concerned = f"{self.category.value} actions" if self.category is not None else "all actions"
         return f"{self.percent:+d}% time ({concerned})"
+
+
+@dataclass(frozen=True)
+class ThrowDamageBonus(Passive):
+    """
+    Damage added to every item thrown, for as long as its owner counts.
+
+    Ex : ``ThrowDamageBonus(2)`` makes the items thrown deal 2 more damage.
+
+    :param amount: Damage added.
+    :type amount: int
+    """
+    amount: int
+
+    def describe(self) -> str:
+        """Returns the signed amount.
+
+        :return: Ex : ``+2 throw damage``
+        :rtype: str
+        """
+        return f"{self.amount:+d} throw damage"

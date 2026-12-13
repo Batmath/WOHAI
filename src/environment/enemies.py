@@ -197,16 +197,25 @@ class Enemy():
         Defaults to None.
     :type allows: Callable[[:class:`environment.battle.CombatAction`], bool], optional
 
+    :param immune_to: Function receiving the attack (:class:`environment.battle.CombatAction`) or the item thrown
+        (:class:`environment.items.Item`), and returning True if it deals no damage to this enemy. None if it isn't immune to
+        anything. Defaults to None.
+    :type immune_to: Callable, optional
+
+    :param banishable: Indicates if the ritual of the run defeats the enemy (see
+        :meth:`environment.battle.BattleState.add_ritual_step`). Defaults to False.
+    :type banishable: bool, optional
+
     :raises TypeError: If ``enemy_type`` or ``weakness`` isn't a member of its enumeration
     :raises ValueError: If ``health`` isn't positive
     """
-    # TODO : Actions the enemy is immune to (a ghost to normal attacks, some bosses to kick, attack and strong attack).
     # TODO : Effects of the skills (ex : life steal, no escape, power and damage growing with Doom) : some can be rules.
 
     def __init__(self, name:str, health:int, power:int, enemy_type:EnemyType, attacks:list[EnemyAttack]|None = None,
                  tags:tuple[str, ...] = (), weakness:DamageType|None = None, skill:str|None = None, xp:int = 0,
                  drops:list[Drop]|None = None, rules:list[Rule]|None = None,
-                 actions:list["CombatAction"]|None = None, allows:Callable[["CombatAction"], bool]|None = None):
+                 actions:list["CombatAction"]|None = None, allows:Callable[["CombatAction"], bool]|None = None,
+                 immune_to:Callable|None = None, banishable:bool = False):
         if health <= 0:
             raise ValueError(f"Enemy error : health must be positive, not {health}")
         for value, kind in ((enemy_type, EnemyType), (weakness, DamageType)):
@@ -226,6 +235,8 @@ class Enemy():
         self.reactions = Triggerable(rules)
         self.actions = list(actions or [])
         self.allows = allows
+        self.immune_to = immune_to
+        self.banishable = banishable
         self.next_attack = None
 
     def spawn(self) -> "Enemy":
@@ -251,6 +262,16 @@ class Enemy():
         :rtype: bool
         """
         return self.health <= 0
+
+    def is_immune_to(self, source) -> bool:
+        """Checks if an attack or an item thrown deals no damage to the enemy.
+
+        :param source: The attack or the item
+        :type source: :class:`environment.battle.CombatAction` | :class:`environment.items.Item`
+
+        :rtype: bool
+        """
+        return self.immune_to is not None and bool(self.immune_to(source))
 
     def take_damage(self, amount:int) -> None:
         """Lowers the health of the enemy, down to 0. During a battle, use

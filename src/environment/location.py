@@ -250,7 +250,7 @@ class ShopLocation(Location):
         :raises ConditionsUnmet: If the character isn't in the shop
         """
         self._check_inside(state)
-        offer = state.shop_offer if state.character.has_tag(BLACK_MARKET) else state.shop_offer[:self.offer_size]
+        offer = state.shop_offer if state.has_tag(BLACK_MARKET) else state.shop_offer[:self.offer_size]
         return [(item, state.price(item, price, "buy")) for item, price in offer]
 
     def buy(self, state, item) -> None:

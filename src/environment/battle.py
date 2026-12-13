@@ -13,8 +13,8 @@ When there are several enemies, only one of them attacks each turn :
 
 Each turn, the player fills a queue with combat actions (see :class:`CombatAction`), then plays it : the actions happen in
 order, then the turn ends. The queue is limited by the number of actions (:data:`MAX_QUEUED_ACTIONS`) and by the time they
-take (:data:`TURN_TIME`). Casting a spell or using an item isn't an action : it happens immediately and takes no time (see
-:meth:`environment.gamestate.GameState.use`).
+take (:data:`TURN_TIME`). Casting a spell, using an item or throwing it isn't an action : it happens immediately and takes no
+time (see :meth:`environment.gamestate.GameState.use` and :meth:`environment.gamestate.GameState.throw`).
 """
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -24,7 +24,6 @@ from environment.status import ConditionsUnmet
 from environment.types import ActionCategory, Condition, DamageTarget, Effect, StatName, Trigger
 
 # TODO : The effect of the weakness of an enemy isn't documented : it has to be checked in the game.
-# TODO : Throwing an item : like a spell, it isn't an action of the queue.
 
 TURN_TIME = 200
 """Time the player can use in one turn."""
@@ -32,6 +31,9 @@ TURN_TIME = 200
 MAX_QUEUED_ACTIONS = 8
 """Number of actions the player can queue in one turn, whatever the time they take."""
 
+
+RITUAL_EXP = 15
+"""Experience given by a ritual that succeeds, in addition to the one of the enemies."""
 
 DAMAGED_STATS = {DamageTarget.STA: (StatName.STA,), DamageTarget.REA: (StatName.REA,),
                  DamageTarget.ALL: (StatName.STA, StatName.REA), DamageTarget.DOOM: (StatName.DOOM,)}
@@ -83,6 +85,10 @@ class CombatAction:
         level and the power of the target). Only used by an attack. Defaults to 100.
     :type hit_chance: int | Callable[[:class:`environment.gamestate.GameState`], int], optional
 
+    :param time_saved: Time saved thanks to a stat, or a function receiving the game state : ``lambda state: 5 *
+        state.character.stat(StatName.STR)``. The percentages don't change it. Defaults to 0.
+    :type time_saved: int | Callable[[:class:`environment.gamestate.GameState`], int], optional
+
     :raises TypeError: If ``category`` isn't an :class:`environment.types.ActionCategory`
     """
     name: str
@@ -92,6 +98,7 @@ class CombatAction:
     condition: Condition|None = None
     damage: int|Callable|None = None
     hit_chance: int|Callable = 100
+    time_saved: int|Callable = 0
 
     def __post_init__(self):
         if not isinstance(self.category, ActionCategory):
@@ -116,7 +123,8 @@ class CombatAction:
         """Returns the time the action takes now : its ``time``, changed by what the character has (see
         :class:`environment.passives.ActionTimeBonus`).
 
-        Ex : an action of 50 with an item making its category 20% faster takes 40.
+        The rule of the game is : ``time`` x each percentage (multiplied together) - ``time_saved``. Ex : an action of 160 that
+        saves 5 per point of Strength takes 160 x 0.9 - 40 = 104 with a status making it 10% faster and 8 STR.
 
         :param state: The current game state
         :type state: :class:`environment.gamestate.GameState`
@@ -124,9 +132,12 @@ class CombatAction:
         :rtype: int
         """
         time = self.time(state) if callable(self.time) else self.time
-        percent = sum(bonus.percent for bonus in state.character.active_passives(ActionTimeBonus)
-                      if bonus.category is None or bonus.category is self.category)
-        return max(0, time * (100 + percent) // 100)
+        for bonus in state.character.active_passives(ActionTimeBonus):
+            if bonus.category is None or bonus.category is self.category:
+                time = time * (100 + bonus.percent) / 100
+        saved = self.time_saved(state) if callable(self.time_saved) else self.time_saved
+        # Rounded first : 0.1 + 0.2 isn't exactly 0.3 for a computer
+        return max(0, int(round(time - saved, 6)))
 
 
 class BattleState:
@@ -165,6 +176,12 @@ class BattleState:
         # - the attack of the enemy at the end of this turn : part of its damage received, and its chance to miss
         self.damage_taken_percent = 100
         self.enemy_miss_chance = 0
+        # The steps of the ritual being tried, the number of right ones in the last try, and whether it succeeded
+        self.ritual_steps:list[str] = []
+        self.last_ritual_score:int|None = None
+        self.ritual_succeeded = False
+        # The items thrown by the character, which it gets back if it wins
+        self.thrown_items:list = []
         # The enemy that attacks at the end of this turn. Its attack is in its next_attack
         self.attacker = None
 
@@ -222,7 +239,8 @@ class BattleState:
         return min(100, max(0, chance + self.hit_bonus))
 
     def attack(self, state, action:CombatAction) -> bool:
-        """Rolls an attack of the player against the target, and deals its damage if it hits.
+        """Rolls an attack of the player against the target, and deals its damage if it hits and if the target isn't immune to
+        it.
 
         :param state: The current game state
         :type state: :class:`environment.gamestate.GameState`
@@ -230,13 +248,16 @@ class BattleState:
         :param action: The attack
         :type action: :class:`CombatAction`
 
-        :return: True if it hits
+        :return: True if it hits and has an effect
         :rtype: bool
         """
         target, chance = self.target, self.hit_chance(state, action)
         self.hit_bonus = 0
         if state.combat_rng.random() * 100 >= chance:
             state.log.append(f"{action.name} misses {target.name}")
+            return False
+        if target.is_immune_to(action):
+            state.log.append(f"{action.name} has no effect on {target.name}")
             return False
         damage = action.damage(state) if callable(action.damage) else action.damage
         state.log.append(f"{action.name} hits {target.name} (-{damage})")
@@ -272,6 +293,54 @@ class BattleState:
             impact.apply(state)
         state.emit(Trigger.ON_DAMAGE)
         return True
+
+    def add_ritual_step(self, state, step:str) -> None:
+        """Adds a step to the ritual of this turn. Once there are as many steps as in the secret ritual of the run (``ritual`` in
+        the game state), or at the end of the turn if there are fewer, the player learns how many are the right ones at the
+        right place (``last_ritual_score``), but not which ones. The next step starts a new try : the steps aren't kept from
+        one turn to the next.
+
+        If they are all right, the enemies that are ``banishable`` are defeated at the end of the turn : the attack prepared
+        still happens.
+
+        :param state: The current game state
+        :type state: :class:`environment.gamestate.GameState`
+
+        :param step: The step done, one of the ``ritual_choices`` of the game state
+        :type step: str
+
+        :raises ValueError: If it isn't one of them
+        """
+        if step not in state.ritual_choices:
+            raise ValueError(f"\"{step}\" isn't a step of the ritual")
+        self.ritual_steps.append(step)
+        if len(self.ritual_steps) == len(state.ritual):
+            self._check_ritual(state)
+
+    def _check_ritual(self, state) -> None:
+        """Compares the steps done with the secret ritual, and starts a new try. If it fails, the next step can be revealed
+        (see :meth:`environment.gamestate.GameState.reveal_ritual`).
+        """
+        self.last_ritual_score = sum(done == right for done, right in zip(self.ritual_steps, state.ritual))
+        if self.last_ritual_score == len(state.ritual):
+            self.ritual_succeeded = True
+        self.ritual_steps = []
+        state.log.append(f"Ritual : {self.last_ritual_score}/{len(state.ritual)}")
+        if self.last_ritual_score < len(state.ritual) and state.combat_rng.random() < state.ritual_hint_chance:
+            state.reveal_ritual(len(state.known_ritual) + 1)
+
+    def _banish(self, state) -> None:
+        """Ends a ritual that succeeded : defeats the enemies that are ``banishable``, and ends the battle if none is left."""
+        self.ritual_succeeded = False
+        banished = [enemy for enemy in self.living_enemies if enemy.banishable]
+        if not banished:
+            return
+        for enemy in banished:
+            state.log.append(f"{enemy.name} is banished")
+            enemy.take_damage(enemy.health)
+        state.change_exp(RITUAL_EXP)
+        if self.is_won:
+            state.end_battle()
 
     def prepare_attack(self, state) -> None:
         """Chooses the enemy that attacks at the end of this turn (the one after the last attacker), and its attack. The
@@ -400,18 +469,24 @@ class BattleState:
 
     def end_turn(self, state) -> None:
         """Ends the turn : the enemy attacks (see :meth:`enemy_attack`), the statuses and the enemies react (``END_TURN``), the
-        end of the run is checked, then the next turn starts and its attack is prepared. What protected the character only
+        end of the run is checked, a ritual that succeeded takes effect, then the next turn starts and its attack is prepared. What protected the character only
         lasts for this turn.
 
         :param state: The current game state
         :type state: :class:`environment.gamestate.GameState`
         """
+        if self.ritual_steps:
+            self._check_ritual(state)
         self.enemy_attack(state)
         state.emit(Trigger.END_TURN)
         state.check_stats()
         # A reaction can have ended the battle
         if state.is_over or state.battle is not self:
             return
+        if self.ritual_succeeded:
+            self._banish(state)
+            if state.battle is not self:
+                return
         self.turn += 1
         self.damage_taken_percent = 100
         self.enemy_miss_chance = 0
