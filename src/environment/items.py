@@ -77,6 +77,9 @@ class Item(Usable):
         giving an empty bottle). None if nothing happens. Defaults to None.
     :type consume_effect: :data:`environment.types.Effect`, optional
 
+    :param description: What the item does, in words, for the player. Defaults to an empty string.
+    :type description: str, optional
+
     :raises ValueError: If ``sell_price`` is less than 0
     """
 
@@ -85,12 +88,14 @@ class Item(Usable):
                  sell_price:int|None = None, throw_damage:int|None = None, usable:bool = False,
                  usable_combat:bool = False, slot:str|None = None, discardable:bool = True,
                  passives:list[Passive]|None = None, passive_scope:PassiveScope = PassiveScope.EQUIPPED, tags:set[str]|None = None,
-                 consume_chance:float = 0, consume_effect:Effect|None = None):
+                 consume_chance:float = 0, consume_effect:Effect|None = None,
+                 description:str = ""):
 
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, use_condition=use_condition, use_effect=use_effect,
                          passives=passives, tags=tags, consume_chance=consume_chance,
-                         consume_effect=consume_effect)
+                         consume_effect=consume_effect,
+                         description=description)
         
         self.sell_price = sell_price
         self.throw_damage = throw_damage
@@ -179,6 +184,9 @@ class Weapon(Item):
         ``None`` if the weapon is not a firearm. Defaults to None.
     :type firing_damage_stat: :class:`environment.types.StatName`, optional
 
+    :param description: What the weapon does, in words, for the player. Defaults to an empty string.
+    :type description: str, optional
+
     :raises ValueError: If ``firing_damage_stat`` is not one of the stats in :data:`environment.types.WEAPON_STATS`
         (STR, DEX, PER, KNW, CHA)
     :raises TypeError: If ``damage_type`` isn't a :class:`environment.types.DamageType` (ex : a raw string)
@@ -208,12 +216,14 @@ class Weapon(Item):
                  firing_damage:int|None = None, firing_damage_stat:StatName|None = None, sell_price:int|None = None, throw_damage:int|None = 0,
                  usable:bool = False, usable_combat:bool = False, slot:str|None = "A", fast_equip:bool = False,
                  discardable:bool = True, passives:list[Passive]|None = None,
-                 passive_scope:PassiveScope = PassiveScope.EQUIPPED, tags:set[str]|None = None):
+                 passive_scope:PassiveScope = PassiveScope.EQUIPPED, tags:set[str]|None = None,
+                 description:str = ""):
 
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          use_condition=use_condition, use_effect=use_effect, sell_price=sell_price,
                          throw_damage=throw_damage, usable=usable, usable_combat=usable_combat,
-                         slot=slot, discardable=discardable, passives=passives, passive_scope=passive_scope, tags=tags)
+                         slot=slot, discardable=discardable, passives=passives, passive_scope=passive_scope, tags=tags,
+                         description=description)
 
         if not isinstance(damage_type, DamageType):
             raise TypeError(f"Weapon error : damage_type must be a DamageType (ex : DamageType.SHARP), "

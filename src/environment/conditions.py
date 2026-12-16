@@ -49,14 +49,19 @@ class Injury(Status):
     :param until_mystery_end: Indicates if the injury disappears by itself at the end of the mystery. Defaults to False.
     :type until_mystery_end: bool, optional
 
+    :param description: What the injury does, in words, for the player. Defaults to an empty string.
+    :type description: str, optional
+
     :raises ValueError: If ``heal_price`` is negative
     """
     def __init__(self, severity:int, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None,
-                 heal_price:int|None = None, until_mystery_end:bool = False):
+                 heal_price:int|None = None, until_mystery_end:bool = False,
+                 description:str = ""):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, passives=passives, tags=tags,
-                         until_mystery_end=until_mystery_end)
+                         until_mystery_end=until_mystery_end,
+                         description=description)
         self.severity = severity
         if heal_price is not None and heal_price < 0:
             raise ValueError(f"Injury error : heal_price can't be negative, not {heal_price}")
@@ -91,13 +96,18 @@ class Curse(Status):
 
     :param until_mystery_end: Indicates if the curse disappears by itself at the end of the mystery. Defaults to False.
     :type until_mystery_end: bool, optional
+
+    :param description: What the curse does, in words, for the player. Defaults to an empty string.
+    :type description: str, optional
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None,
-                 until_mystery_end:bool = False):
+                 until_mystery_end:bool = False,
+                 description:str = ""):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, passives=passives, tags=tags,
-                         until_mystery_end=until_mystery_end)
+                         until_mystery_end=until_mystery_end,
+                         description=description)
 
 class Spell(Usable):
     """
@@ -141,15 +151,20 @@ class Spell(Usable):
     :param consume_effect: Effect applied when the status is consumed by its use, once it is removed (ex : a bottle of water
         giving an empty bottle). None if nothing happens. Defaults to None.
     :type consume_effect: :data:`environment.types.Effect`, optional
+
+    :param description: What the spell does, in words, for the player. Defaults to an empty string.
+    :type description: str, optional
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, use_condition:Condition|None = None, use_effect:Effect|None = None,
                  reason_cost:int=0, discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None,
-                 consume_chance:float = 0, consume_effect:Effect|None = None):
+                 consume_chance:float = 0, consume_effect:Effect|None = None,
+                 description:str = ""):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, use_condition=use_condition, use_effect=use_effect,
                          passives=passives, tags=tags, consume_chance=consume_chance,
-                         consume_effect=consume_effect)
+                         consume_effect=consume_effect,
+                         description=description)
         self.reason_cost = reason_cost
 
 class Ally(Usable):
@@ -191,15 +206,20 @@ class Ally(Usable):
     :param consume_effect: Effect applied when the status is consumed by its use, once it is removed (ex : a bottle of water
         giving an empty bottle). None if nothing happens. Defaults to None.
     :type consume_effect: :data:`environment.types.Effect`, optional
+
+    :param description: What the ally does, in words, for the player. Defaults to an empty string.
+    :type description: str, optional
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, use_condition:Condition|None = None, use_effect:Effect|None = None,
                  discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None,
-                 consume_chance:float = 0, consume_effect:Effect|None = None):
+                 consume_chance:float = 0, consume_effect:Effect|None = None,
+                 description:str = ""):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, use_condition=use_condition, use_effect=use_effect,
                          passives=passives, tags=tags, consume_chance=consume_chance,
-                         consume_effect=consume_effect)
+                         consume_effect=consume_effect,
+                         description=description)
 
 class Perk(Status):
     """
@@ -228,15 +248,20 @@ class Perk(Status):
     :param gain_impacts: Changes applied once, when the perk is chosen. Defaults to a new empty list.
     :type gain_impacts: list[:class:`environment.modifiers.Impact`], optional
 
+    :param description: What the perk does, in words, for the player. Defaults to an empty string.
+    :type description: str, optional
+
     :raises ValueError: If the perk is instant but has passives or rules, which would never count
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, discardable:bool = False, passives:list[Passive]|None = None,
-                 specific_character:int|None = None, instant:bool = False, gain_impacts:list["Impact"]|None = None, tags:set[str]|None = None):
+                 specific_character:int|None = None, instant:bool = False, gain_impacts:list["Impact"]|None = None, tags:set[str]|None = None,
+                 description:str = ""):
         if instant and (passives or rules):
             raise ValueError(f"Perk error : \"{name}\" is instant, so it can't have passives or rules")
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
-                         discardable=discardable, passives=passives, tags=tags)
+                         discardable=discardable, passives=passives, tags=tags,
+                         description=description)
         self.specific_character = specific_character
         self.instant = instant
         self.gain_impacts = gain_impacts if gain_impacts is not None else []
@@ -272,11 +297,16 @@ class Background(Status):
 
     :param start_impacts: Changes applied once, when the run starts. Defaults to a new empty list.
     :type start_impacts: list[:class:`environment.modifiers.Impact`], optional
+
+    :param description: What the background does, in words, for the player. Defaults to an empty string.
+    :type description: str, optional
     """
 
     def __init__(self, name:str, rules:list[Rule]|None = None, passives:list[Passive]|None = None,
-                 start_impacts:list["Impact"]|None = None, tags:set[str]|None = None):
-        super().__init__(name, rules=rules, discardable=False, passives=passives, tags=tags)
+                 start_impacts:list["Impact"]|None = None, tags:set[str]|None = None,
+                 description:str = ""):
+        super().__init__(name, rules=rules, discardable=False, passives=passives, tags=tags,
+                         description=description)
         self.start_impacts = list(start_impacts or [])
 
 class God(Status):
@@ -295,9 +325,14 @@ class God(Status):
 
     :param start_impacts: Changes applied once, when the run starts (ex : a random spell). Defaults to a new empty list.
     :type start_impacts: list[:class:`environment.modifiers.Impact`], optional
+
+    :param description: What the god does, in words, for the player. Defaults to an empty string.
+    :type description: str, optional
     """
     def __init__(self, name:str, curse:Curse|None = None, rules:list[Rule]|None = None, tags:set[str]|None = None,
-                 start_impacts:list["Impact"]|None = None):
-        super().__init__(name, rules=rules, discardable=False, tags=tags)
+                 start_impacts:list["Impact"]|None = None,
+                 description:str = ""):
+        super().__init__(name, rules=rules, discardable=False, tags=tags,
+                         description=description)
         self.curse = curse
         self.start_impacts = list(start_impacts or [])

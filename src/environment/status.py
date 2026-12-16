@@ -156,11 +156,15 @@ class Status(Triggerable):
     :param until_mystery_end: Indicates if the status disappears by itself at the end of the mystery. Defaults to False.
     :type until_mystery_end: bool, optional
 
+    :param description: What the status does, in words, for the player. Defaults to an empty string.
+    :type description: str, optional
+
     :raises TypeError: If ``rules`` is neither a list nor None
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, discardable:bool = True, passives:list[Passive]|None = None,
-                 tags:set[str]|None = None, until_mystery_end:bool = False) -> None:
+                 tags:set[str]|None = None, until_mystery_end:bool = False,
+                 description:str = "") -> None:
         super().__init__(rules)
         self.tags = set(tags or ())
         self.name = name
@@ -168,7 +172,19 @@ class Status(Triggerable):
         self.discard_effect = discard_effect
         self.discardable = discardable
         self.until_mystery_end = until_mystery_end
+        self.description = description
         self.passives = passives if passives is not None else []
+
+    def details(self) -> str:
+        """Returns what the status does, for the player : its description, its passive effects, and how long it lasts.
+
+        :return: Ex : ``-10% max STA, until the end of the mystery``
+        :rtype: str
+        """
+        details = ([self.description] if self.description else []) + [passive.describe() for passive in self.passives]
+        if self.until_mystery_end:
+            details.append("until the end of the mystery")
+        return ", ".join(details)
 
 class Usable(Status):
     """
@@ -195,15 +211,20 @@ class Usable(Status):
 
     Ex : ``Item("Water", usable=True, use_effect=drink, consume_chance=1, consume_effect=object_change(bottle, 1).apply)``.
 
+    :param description: What the status does, in words, for the player. Defaults to an empty string.
+    :type description: str, optional
+
     :raises ValueError: If ``consume_chance`` isn't between 0 and 1
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, discardable:bool = True,
                  use_condition:Condition|None = None, use_effect:Effect|None = None,
                  passives:list[Passive]|None = None, tags:set[str]|None = None, consume_chance:float = 0,
-                 consume_effect:Effect|None = None) -> None:
+                 consume_effect:Effect|None = None,
+                 description:str = "") -> None:
 
-        super().__init__(name, rules, discard_condition, discard_effect, discardable, passives, tags)
+        super().__init__(name, rules, discard_condition, discard_effect, discardable, passives, tags,
+                         description=description)
         
         self.use_condition = use_condition
         self.use_effect = use_effect
