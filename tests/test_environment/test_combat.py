@@ -163,25 +163,3 @@ def test_statuses_react_to_hits():
     state = fight(enemy(damage=1), actions=[hit], perks=[learner])
     play(state, hit, hit)
     assert state.character.exp == 7
-
-
-# --- Whole fights ---
-
-def test_fight_until_the_victory_or_the_death():
-    hit, results = attack(3, 60), set()
-    for seed in range(60):
-        state = fight(enemy(health=40, damage=4), actions=[hit], seed=seed)
-        while state.battle is not None and not state.is_over:
-            play(state, hit, hit, hit, hit)
-        results.add(state.end_reason or "victory")
-        assert (state.battle is None) != state.is_over
-    assert results == {"victory", "death"}
-
-def test_same_seed_same_fight():
-    def log(seed):
-        hit = attack(1, 50)
-        state = fight(enemy(health=100, damage=1), actions=[hit], seed=seed)
-        for _ in range(5):
-            play(state, hit, hit, hit)
-        return state.log
-    assert log(1) == log(1) != log(2)

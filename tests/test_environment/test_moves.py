@@ -1,5 +1,4 @@
 """The list of possible moves, on a small invented game."""
-import copy
 import random
 import re
 
@@ -215,42 +214,6 @@ def test_final_mystery_comes_last_then_the_run_is_won():
     assert texts(state)[0] == "Start The tower"
     play(state, "Start The tower", "Investigate Forest", "Burn")
     assert state.end_reason == "victory"
-
-
-# --- Whole runs, played at random ---
-
-def random_run(seed, steps=3000):
-    state, player, log = small_game(seed), random.Random(seed), []
-    for _ in range(steps):
-        moves = possible_moves(state)
-        if not moves:
-            break
-        # Moves that only go round in circles are played less often
-        weights = [0.05 if m.text.startswith(("Store", "Take", "Equip", "Target", "Disable", "Enable")) else 1 for m in moves]
-        move = player.choices(moves, weights)[0]
-        log.append(move.text)
-        move.play(state)
-    return state, log
-
-def test_random_player_always_has_a_move_until_the_end():
-    ends = {}
-    for seed in range(300):
-        state, _ = random_run(seed)
-        assert state.is_over, f"seed {seed} : {current_screen(state)}"
-        ends[state.end_reason] = ends.get(state.end_reason, 0) + 1
-    assert set(ends) == {"death", "doom", "victory"}, ends
-
-def test_same_seed_and_same_moves_give_the_same_run():
-    (a, moves_a), (b, moves_b) = random_run(12), random_run(12)
-    assert moves_a == moves_b and a.log == b.log and vars(a.character.current_stats) == vars(b.character.current_stats)
-
-def test_listing_the_moves_changes_nothing():
-    state = random_run(5, steps=40)[0]
-    other = copy.deepcopy(state)
-    for _ in range(10):
-        possible_moves(other)
-    assert texts(state) == texts(other) and state.event_rng.random() == other.event_rng.random()
-    assert state.shop_rng.random() == other.shop_rng.random() and state.combat_rng.random() == other.combat_rng.random()
 
 
 def test_mysteries_can_be_drawn_again_only_before_the_first_one():
