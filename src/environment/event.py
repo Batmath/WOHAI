@@ -122,7 +122,7 @@ class Scene:
         :param state: The current game state, which contains the character
         :type state: :class:`environment.gamestate.GameState`
         """
-        changes = ", ".join(impact.describe() for impact in self.impacts)
+        changes = ", ".join(impact.describe() for impact in self.impacts if impact.describe())
         state.log.append(f"{self.text} ({changes})" if changes else self.text)
         state.scene = self
         for impact in self.impacts:
@@ -202,7 +202,7 @@ class Scene:
         """
         indent = "\t" * depth
         lines = [indent + self.text]
-        lines += [indent + "  " + impact.describe() for impact in self.impacts]
+        lines += [indent + "  " + impact.describe() for impact in self.impacts if impact.describe()]
         lines += [choice._format(depth + 1) for choice in self.choices]
         return "\n".join(lines)
 
@@ -256,10 +256,21 @@ class Choice:
     :param condition: Condition that has to be met for the choice to be selected (ex : an item, a spell, an ally or a
         status owned, enough money, action unlocked). None if the choice can always be selected. Defaults to None.
     :type condition: :data:`environment.types.Condition`, optional
+
+    :param tells_outcome: Indicates if the player sees what the outcome changes before choosing (ex : a hot bath giving 2
+        Stamina). Defaults to False.
+    :type tells_outcome: bool, optional
+
+    :param menu: Menu in which the choice is shown, for a screen showing few things at once (ex : ``("Student Aoi",)`` for
+        everything that can be done with a student). Empty to show it directly. Defaults to ().
+    :type menu: tuple[str, ...], optional
     """
-    def __init__(self, text:str, outcome:Scene, cost:list[Impact]|None = None, condition:Condition|None = None):
+    def __init__(self, text:str, outcome:Scene, cost:list[Impact]|None = None, condition:Condition|None = None,
+                 tells_outcome:bool = False, menu:tuple[str, ...] = ()):
         self.text = text
         self.outcome = outcome
+        self.tells_outcome = tells_outcome
+        self.menu = tuple(menu)
         self.cost = cost if cost is not None else []
         self.condition = condition
 

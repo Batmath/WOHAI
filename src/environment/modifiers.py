@@ -42,7 +42,8 @@ class Impact:
         mystery). Defaults to 0.
     :type amount: int, optional
 
-    :param name: What changes, shown to the player and in the logs (ex : ``"REA"``). Defaults to an empty string.
+    :param name: What changes, shown to the player and in the logs (ex : ``"REA"``). Empty if there is nothing to
+        tell the player (ex : remembering that something was done). Defaults to an empty string.
     :type name: str, optional
     """
     change: Callable[["GameState", int], None] = field(compare=False)
@@ -63,7 +64,7 @@ class Impact:
         :return: Ex : ``-4 REA``, ``+1 Knife``, ``Ending A``
         :rtype: str
         """
-        return f"{self.amount:+d} {self.name}" if self.amount else self.name
+        return f"{self.amount:+d} {self.name}" if self.amount and self.name else self.name
 
 
 def stat_change(amount:int, stat:StatName, source:str|None = None) -> Impact:
@@ -160,7 +161,7 @@ def end_mystery(ending:str) -> Impact:
     return Impact(lambda state, amount: state.finish_mystery(ending), name=f"Ending {ending}")
 
 
-def start_battle(enemies:list, victory = None, instant_death:bool = False) -> Impact:
+def start_battle(enemies:list, victory = None, instant_death:bool = False, escape = None) -> Impact:
     """Creates an impact starting a battle (see :meth:`environment.gamestate.GameState.start_battle`). It should be the last
     impact of its scene. Ex : ::
 
@@ -175,7 +176,10 @@ def start_battle(enemies:list, victory = None, instant_death:bool = False) -> Im
     :param instant_death: True if reaching 0 Stamina or Reason always kills in this battle. Defaults to False.
     :type instant_death: bool, optional
 
+    :param escape: Scene that follows if the character runs away. None if the event then ends. Defaults to None.
+    :type escape: :class:`environment.event.Scene`, optional
+
     :rtype: :class:`Impact`
     """
-    return Impact(lambda state, amount: state.start_battle(enemies, victory, instant_death),
+    return Impact(lambda state, amount: state.start_battle(enemies, victory, instant_death, escape),
                   name="Fight : " + ", ".join(enemy.name for enemy in enemies))
