@@ -3,7 +3,7 @@ import random
 import pytest
 
 from environment.character import BASE_INVENTORY_SIZE, Character, ItemError
-from environment.conditions import Ally, Curse, God, Injury, Perk, Spell
+from environment.conditions import Ally, Background, Curse, God, Injury, Perk, Spell
 from environment.items import Item, Weapon
 from environment.passives import InventoryBonus, MaxStatBonus, MaxStatPercentBonus, StatBonus
 from environment.status import Rule, Status
@@ -39,7 +39,7 @@ def test_add_and_remove(c, obj, place):
     c.remove(obj)
     assert getattr(c, place) == [] and not c.has(obj)
 
-@pytest.mark.parametrize("obj", [Status("plain"), God("g", Curse("c")), "text"])
+@pytest.mark.parametrize("obj", [Background("b"), God("g", Curse("c")), "text"])
 def test_unknown_kind_refused(c, obj):
     with pytest.raises(TypeError):
         c.add(obj)

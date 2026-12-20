@@ -128,4 +128,4 @@ def test_announcements_restore_the_previous_context():
         Rule(Trigger.ON_GAIN, lambda state: (state.change_stat(STA, -1), seen.append(type(state.context).__name__)))])
     state = run(nested)
     object_change(Curse("x"), 1).apply(state)
-    assert seen == ["GainContext"] and state.context is None
+    assert seen == ["ObjectContext"] and state.context is None

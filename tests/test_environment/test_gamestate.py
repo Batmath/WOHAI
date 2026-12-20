@@ -3,8 +3,10 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from environment.battle import BattleState
 from environment.character import Character
 from environment.conditions import Curse, Injury, Perk
+from environment.enemies import Enemy
 from environment.event import CheckedChoice, Choice, Event, Scene
 from environment.gamestate import GameState
 from environment.items import Item
@@ -13,9 +15,10 @@ from environment.mystery import Mystery, MysteryStep, SideQuest
 from environment.modifiers import Impact, end_mystery, exp_change, funds_change, object_change, stat_change
 from environment.passives import MaxStatBonus
 from environment.status import ConditionsUnmet, Rule
-from environment.types import StatName, Stats, Timeline, Trigger
+from environment.types import EnemyType, StatName, Stats, ThreatLevel, Timeline, Trigger
 
 STA, REA, DOOM = StatName.STA, StatName.REA, StatName.DOOM
+BEAR = Enemy("Bear", 10, 0, EnemyType.MONSTER)
 
 
 def state_with(*perks, sta=8, rea=8, **kw):
@@ -58,19 +61,19 @@ def test_death_at_zero_outside_battle():
 @pytest.mark.parametrize("damage, dead", [(13, False), (14, True)])   # 8 - 13 = -5 survives, -6 dies
 def test_last_stand_limit(damage, dead):
     state = state_with(last_stand=True)
-    state.battle = NS(last_stand=True)
+    state.battle = BattleState([BEAR])
     hit(state, STA, damage)
     assert state.is_over is dead
 
 def test_fight_without_last_stand_kills_at_zero():
     state = state_with(last_stand=True)
-    state.battle = NS(last_stand=False)          # an instant-death fight
+    state.battle = BattleState([BEAR], instant_death=True)         # an instant-death fight
     hit(state, STA, 8)
     assert state.is_over
 
 def test_new_encounter_ends_the_grace():
     state = state_with(last_stand=True)
-    state.battle = NS(last_stand=True)
+    state.battle = BattleState([BEAR])
     hit(state, STA, 10)
     assert not state.is_over
     state.battle = None                          # the next encounter starts : checked before setting the battle
@@ -91,7 +94,7 @@ def test_doom_ends_the_run_and_stays_between_0_and_100():
 def test_always_there_works_at_every_fall_in_every_mode():
     for last_stand in (False, True):
         state = state_with(always_there(), last_stand=last_stand)
-        state.battle = NS(last_stand=last_stand)
+        state.battle = BattleState([BEAR])
         for _ in range(4):
             hit(state, STA, 8)
         assert not state.is_over
@@ -100,7 +103,7 @@ def test_always_there_works_at_every_fall_in_every_mode():
 def test_trigger_once_per_fall():
     log = []
     state = state_with(Perk("p", rules=[Rule(Trigger.ON_STAMINA_ZERO, lambda s: log.append("zero"))]), last_stand=True)
-    state.battle = NS(last_stand=True)
+    state.battle = BattleState([BEAR])
     for _ in range(4):
         hit(state, STA, 3)                       # 5, 2, -1, -4 : one fall
     assert log == ["zero"]
@@ -231,10 +234,10 @@ def test_cost_can_kill():
     state.pick(Choice("Sacrifice", Scene("s"), cost=[stat_change(-8, STA)]))
     assert state.end_reason == "death"
 
-@pytest.mark.parametrize("danger, text", [(0, "won"), (2, "lost")])
-def test_location_danger_changes_the_check(danger, text):
+@pytest.mark.parametrize("threat, text", [(ThreatLevel.SAFE, "won"), (ThreatLevel.DOOMED, "lost")])
+def test_location_threat_changes_the_check(threat, text):
     state = state_with()
-    state.location = Location(name="Forest", check_modifier=danger)
+    state.location = Location(name="Forest", threat=threat)
     state.event_rng = NS(randint=lambda low, high: 7)      # STR 7 : a 7 succeeds (tie), a 9 fails
     assert state.pick(CheckedChoice("Force", StatName.STR, Scene("won"), Scene("lost"))).text == text
 
@@ -271,16 +274,16 @@ def test_side_quests_completed_give_their_rewards():
     state.set_mystery(Mystery("m", {Timeline.A: [MysteryStep([Location(name="Home")], [Event(1, "e", Scene("s"))])]},
                               side_quests=quests))
     end_mystery("A").apply(state)
-    assert state.character.exp == 30 and [i.name for i in state.character.inventory] == ["Gem"]
+    assert state.character.exp == 30 + 2 * 15 and [i.name for i in state.character.inventory] == ["Gem"]
     assert state.mystery is None
 
-def test_something_truly_evil_comes_closer():
+def test_impact_written_directly_with_a_function():
     state = state_with()
-    def bring_closer(state, amount):                        # written directly in the event, without any new class
-        state.truly_evil_count += amount
-    impact = Impact(bring_closer, 1, "Something Truly Evil")
+    def give_bullets(state, amount):
+        state.character.bullets += amount
+    impact = Impact(give_bullets, 2, "bullets")
     impact.apply(state); impact.apply(state)
-    assert state.truly_evil_count == 2
+    assert state.character.bullets == 4 and impact.describe() == "+2 bullets"
 
 def test_impact_descriptions():
     described = [i.describe() for i in (stat_change(-4, REA), object_change(Item("Knife"), 1), object_change([Item("Knife"), Item("Bat")], 1),

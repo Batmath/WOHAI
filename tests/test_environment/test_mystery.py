@@ -187,3 +187,24 @@ def test_single_visit_location_outside_a_search():
     p = progress(ROUTE)
     p.investigate(well)
     assert not p.allowed(well)
+
+
+# --- Events drawn among several ---
+
+def test_events_of_a_step_drawn_at_random():
+    place = Location(name="Tower")
+    trials = [Event(i, str(i), Scene(str(i))) for i in range(6)]
+    mystery = Mystery("m", {Timeline.A: [MysteryStep([place], trials, draw=3), MysteryStep([place], [Event(9, "end", Scene("end"))])]})
+    orders = set()
+    for seed in range(60):
+        progress = MysteryProgress(mystery, Timeline.A, random.Random(seed))
+        assert progress.progress_text() == "Tower 0/3"
+        shown = [progress.investigate(place).name for _ in range(4)]
+        assert shown[-1] == "end" and len(set(shown[:3])) == 3 and progress.is_route_over
+        orders.add(tuple(shown))
+    assert len(orders) > 20
+
+def test_invalid_number_of_events_drawn():
+    for draw in (0, 2):
+        with pytest.raises(ValueError):
+            MysteryStep([Location()], [Event(1, "e", Scene("s"))], draw=draw)
