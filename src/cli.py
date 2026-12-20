@@ -5,12 +5,15 @@ the one chosen.
     python src/cli.py                       a new run
     python src/cli.py --seed 7              the same run each time
     python src/cli.py --character "medical student" --background savings
+    python src/cli.py --game sample_game.game   the sample game, even with a local gamedata
     python src/cli.py --game my.module      another game : a module with a function new_game(seed)
 
-The game itself (events, enemies, places) isn't here : by default, it is the local module ``gamedata.game``.
+The game itself (events, enemies, places) isn't here : by default, it is the local module ``gamedata.game`` if there is one,
+otherwise the sample game made up for the repository (``sample_game.game``).
 """
 import argparse
 import importlib
+import importlib.util
 import random
 import sys
 
@@ -203,12 +206,13 @@ def main(arguments:list[str]|None = None) -> None:
     parser.add_argument("--seed", type=int, default=None, help="the same seed gives the same run (default : random)")
     parser.add_argument("--character", default=None, help="name of the character (default : the one of the game)")
     parser.add_argument("--background", default=None, help="name of the background (default : none)")
-    parser.add_argument("--game", default="gamedata.game", help="module with a function new_game(seed) (default : %(default)s)")
+    parser.add_argument("--game", default=None, help="module with a function new_game(seed) (default : the local gamedata if there is "
+                        "one, otherwise the sample game)")
     options = parser.parse_args(arguments)
     try:
-        game = importlib.import_module(options.game)
+        game = importlib.import_module(options.game or ("gamedata.game" if importlib.util.find_spec("gamedata") else "sample_game.game"))
     except ModuleNotFoundError as error:
-        parser.error(f"no game found : {error}. The content of the game isn't published with the engine.")
+        parser.error(f"no game found : {error}")
     seed = options.seed if options.seed is not None else random.randrange(10**6)
     # Only the options given : a game doesn't have to know them
     chosen = {name: value for name, value in (("character", options.character), ("background", options.background)) if value}
