@@ -13,3 +13,4 @@ coverage.xml
 # Content of the game : never published
 src/gamedata/
 tests/test_gamedata/
+src/check_game.py
