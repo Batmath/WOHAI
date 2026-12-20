@@ -105,6 +105,15 @@ def funds_change(amount:int) -> Impact:
     return Impact(change, amount, "FND")
 
 
+def threat_change(location, amount:int) -> Impact:
+    """Creates an impact changing the threat level of a location for the rest of the run (see
+    :meth:`environment.gamestate.GameState.change_threat`). Ex : ``threat_change(HOSPITAL, 1)``.
+
+    :rtype: :class:`Impact`
+    """
+    return Impact(lambda state, amount: state.change_threat(location, amount), amount, f"threat of {location.name}")
+
+
 def object_change(obj, amount:int) -> Impact:
     """Creates an impact giving or removing an object (item, ally, curse, injury, spell).
 

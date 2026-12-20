@@ -1,7 +1,7 @@
 from environment import event
 from environment.enemies import Enemy
 from environment.status import ConditionsUnmet
-from environment.types import BLACK_MARKET, StatName
+from environment.types import BLACK_MARKET, StatName, ThreatLevel
 from collections.abc import Callable
 import copy
 
@@ -34,10 +34,10 @@ class Location():
         Defaults to True.
     :type investigable: bool, optional
 
-    :param check_modifier: Amount added to the 1d12 roll of every skill check made during an event at this location.
-        Dangerous locations add +1 or +2, which makes their checks harder (see
-        :func:`environment.event.skill_check_passes`). Defaults to 0.
-    :type check_modifier: int, optional
+    :param threat: Threat level of the location at the start of a run : it makes its skill checks harder, its losses of Stamina
+        and Reason bigger, and its investigations more costly (see :meth:`environment.gamestate.GameState.threat`). A run can
+        change it. Defaults to ``ThreatLevel.SAFE``.
+    :type threat: :class:`environment.types.ThreatLevel`, optional
 
     :param name: Name of the location, shown to the player (ex : ``"Hospital"``). Defaults to an empty string.
     :type name: str, optional
@@ -46,8 +46,8 @@ class Location():
         mysteries. Defaults to True.
     :type can_rest: bool, optional
 
-    :param has_storage: Indicates if the storage can be reached from this location. False in the special areas of some
-        mysteries. Defaults to True.
+    :param has_storage: Indicates if the storage can be reached from this location (ex : the home of the character).
+        Defaults to False.
     :type has_storage: bool, optional
 
     :param sub_locations: Locations inside this one (ex : the library of the school, or the 9 tiles of a mansion).
@@ -74,25 +74,34 @@ class Location():
         is the cost of its :class:`environment.event.Choice`. Defaults to a new empty list (free).
     :type visit_cost: list[:class:`environment.modifiers.Impact`] | None, optional
 
+    :param single_action: Indicates if a visit is for one action : the character can't leave before doing one, and leaves by
+        itself after it (ex : the home of the city, to rest or to prepare). Defaults to False.
+    :type single_action: bool, optional
+
+    :param action_required: Indicates if the character can't leave before doing at least one action, but can do several (ex :
+        a library). Defaults to False.
+    :type action_required: bool, optional
+
     :raises TypeError: If ``events``, ``ennemies``, ``actions``, ``sub_locations`` or ``visit_cost`` is neither a list
         nor None
     :raises ValueError: If the location is enclosed but has no sub-location
     :raises ValueError: If ``default_sub_locations`` has more than :data:`MAX_ACTIVE_SUB_LOCATIONS` locations, or one that
         isn't in ``sub_locations``
-    :raises ValueError: If ``check_modifier`` is negative
+    :raises TypeError: If ``threat`` isn't a :class:`environment.types.ThreatLevel`
     """
 
     def __init__(self, events:list[event.Event]|None = None, ennemies:list[Enemy]|None = None,
-                 actions:list[event.Choice]|Callable|None = None, investigable:bool = True, check_modifier:int = 0,
-                 name:str = "", can_rest:bool = True, has_storage:bool = True, sub_locations:list|None = None,
+                 actions:list[event.Choice]|Callable|None = None, investigable:bool = True, threat:ThreatLevel = ThreatLevel.SAFE,
+                 name:str = "", can_rest:bool = True, has_storage:bool = False, sub_locations:list|None = None,
                  enclosed:bool = False, single_visit:bool = False, visit_cost:list|None = None,
-                 default_sub_locations:list|None = None):
+                 default_sub_locations:list|None = None, single_action:bool = False,
+                 action_required:bool = False):
         for arg_name, value in (("events", events), ("ennemies", ennemies), ("actions", actions),
                                 ("sub_locations", sub_locations), ("visit_cost", visit_cost)):
             if value is not None and not isinstance(value, list) and not (arg_name == "actions" and callable(value)):
                 raise TypeError(f"Location error : {arg_name} must be a list or None, not {type(value).__name__}")
-        if check_modifier < 0:
-            raise ValueError(f"Location error : check_modifier can't be negative, ( current value : {check_modifier})")
+        if not isinstance(threat, ThreatLevel):
+            raise TypeError(f"Location error : threat must be a ThreatLevel, not {threat!r}")
         self.events = events if events is not None else []
         self.ennemies = ennemies if ennemies is not None else []
         self.actions = actions if actions is not None else []
@@ -115,8 +124,10 @@ class Location():
             raise ValueError(f"Location error : \"{name}\" is enclosed, so it needs sub-locations")
         self.enclosed = enclosed
         self.single_visit = single_visit
+        self.single_action = single_action
+        self.action_required = action_required
         self.visit_cost = list(visit_cost or [])
-        self.check_modifier = check_modifier
+        self.threat = threat
 
     def on_visit(self, state) -> None:
         """What happens when the character enters the location, once the visit is paid (see

@@ -11,7 +11,7 @@ How it works in the game :
   stats (success or failure). Other choices have a single, fixed outcome.
 - A skill check is a 1d12 roll made against the checked stat of the character : the check succeeds if the roll is
   lower than or equal to the stat (the player wins ties). Dangerous locations add +1 or +2 to the roll, which makes
-  their checks harder (see :attr:`environment.location.Location.check_modifier`).
+  their checks harder (see :meth:`environment.gamestate.GameState.threat`).
 - An outcome shows a text and applies changes to the character (stats such as Reason or Stamina, items,
   statuses...). It can end the event, or continue it with new choices. An outcome can also lead to a combat.
 
@@ -445,7 +445,7 @@ class CheckedChoice(ConditionalChoice):
         :type rng: random.Random
 
         :param modifier: Amount added to the roll : the check modifier of the location where the event happens
-            (see :attr:`environment.location.Location.check_modifier`). Defaults to 0.
+            (see :meth:`environment.gamestate.GameState.threat`). Defaults to 0.
         :type modifier: int, optional
 
         :rtype: :class:`Scene`

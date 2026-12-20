@@ -152,6 +152,10 @@ class BattleState:
         endings after the last fight of a mystery). None if the event ends with the battle. Defaults to None.
     :type victory: :class:`environment.event.Scene`, optional
 
+    :param escape: Scene that follows if the character runs away (ex : another ending). It is needed for the last fight of a
+        mystery, unless the enemies prevent the escape. None if the event then ends. Defaults to None.
+    :type escape: :class:`environment.event.Scene`, optional
+
     :param instant_death: True for the rare battles where reaching 0 Stamina or Reason always kills, even with the option
         Last Stand of the game state (see :meth:`environment.gamestate.GameState.is_lethal`). Defaults to False.
     :type instant_death: bool, optional
@@ -159,12 +163,13 @@ class BattleState:
     :raises ValueError: If there is no enemy
     """
 
-    def __init__(self, enemies:list, victory = None, instant_death:bool = False):
+    def __init__(self, enemies:list, victory = None, instant_death:bool = False, escape = None):
         if not enemies:
             raise ValueError("BattleState error : a battle needs at least one enemy")
         self.enemies = [enemy.spawn() for enemy in enemies]
         self.victory = victory
         self.instant_death = instant_death
+        self.escape = escape
         self.turn = 1
         # The actions the player has queued for this turn, in order
         self.queue:list[CombatAction] = []
@@ -176,10 +181,9 @@ class BattleState:
         # - the attack of the enemy at the end of this turn : part of its damage received, and its chance to miss
         self.damage_taken_percent = 100
         self.enemy_miss_chance = 0
-        # The steps of the ritual being tried, the number of right ones in the last try, and whether it succeeded
+        # The steps of the ritual being tried, and the number of right ones in the last try
         self.ritual_steps:list[str] = []
         self.last_ritual_score:int|None = None
-        self.ritual_succeeded = False
         # The items thrown by the character, which it gets back if it wins
         self.thrown_items:list = []
         # The enemy that attacks at the end of this turn. Its attack is in its next_attack
@@ -256,7 +260,7 @@ class BattleState:
         if state.combat_rng.random() * 100 >= chance:
             state.log.append(f"{action.name} misses {target.name}")
             return False
-        if target.is_immune_to(action):
+        if target.is_immune_to(state, action):
             state.log.append(f"{action.name} has no effect on {target.name}")
             return False
         damage = action.damage(state) if callable(action.damage) else action.damage
@@ -300,8 +304,8 @@ class BattleState:
         right place (``last_ritual_score``), but not which ones. The next step starts a new try : the steps aren't kept from
         one turn to the next.
 
-        If they are all right, the enemies that are ``banishable`` are defeated at the end of the turn : the attack prepared
-        still happens.
+        If they are all right, the enemies that are ``banishable`` are defeated immediately : like an enemy killed, they don't
+        attack.
 
         :param state: The current game state
         :type state: :class:`environment.gamestate.GameState`
@@ -322,16 +326,15 @@ class BattleState:
         (see :meth:`environment.gamestate.GameState.reveal_ritual`).
         """
         self.last_ritual_score = sum(done == right for done, right in zip(self.ritual_steps, state.ritual))
-        if self.last_ritual_score == len(state.ritual):
-            self.ritual_succeeded = True
         self.ritual_steps = []
         state.log.append(f"Ritual : {self.last_ritual_score}/{len(state.ritual)}")
-        if self.last_ritual_score < len(state.ritual) and state.combat_rng.random() < state.ritual_hint_chance:
+        if self.last_ritual_score == len(state.ritual):
+            self._banish(state)
+        elif state.combat_rng.random() < state.ritual_hint_chance:
             state.reveal_ritual(len(state.known_ritual) + 1)
 
     def _banish(self, state) -> None:
         """Ends a ritual that succeeded : defeats the enemies that are ``banishable``, and ends the battle if none is left."""
-        self.ritual_succeeded = False
         banished = [enemy for enemy in self.living_enemies if enemy.banishable]
         if not banished:
             return
@@ -341,6 +344,8 @@ class BattleState:
         state.change_exp(RITUAL_EXP)
         if self.is_won:
             state.end_battle()
+        elif any(self.attacker is enemy for enemy in banished):
+            self.prepare_attack(state)
 
     def prepare_attack(self, state) -> None:
         """Chooses the enemy that attacks at the end of this turn (the one after the last attacker), and its attack. The
@@ -367,7 +372,7 @@ class BattleState:
         enemies = self.living_enemies
         granted = [passive.action for passive in state.character.active_passives(GrantedAction)]
         actions = [action for action in state.combat_actions + granted
-                   if all(enemy.allows is None or enemy.allows(action) for enemy in enemies)]
+                   if all(enemy.allows is None or enemy.allows(state, action) for enemy in enemies)]
         actions += [action for enemy in enemies for action in enemy.actions]
         available = []
         for action in actions:
@@ -378,13 +383,15 @@ class BattleState:
 
     def time_left(self, state) -> int:
         """Returns the time the player can still use this turn : :data:`TURN_TIME`, minus the time of each queued action.
+        An action that has become impossible doesn't count (ex : an attack queued, then the weapon is thrown) : it will be
+        skipped.
 
         :param state: The current game state
         :type state: :class:`environment.gamestate.GameState`
 
         :rtype: int
         """
-        return TURN_TIME - sum(action.time_needed(state) for action in self.queue)
+        return TURN_TIME - sum(action.time_needed(state) for action in self.queue if action.condition_met(state))
 
     def can_queue(self, state, action:CombatAction) -> bool:
         """Checks if an action can be queued : it is available, there is a place left in the queue, and enough time.
@@ -469,7 +476,7 @@ class BattleState:
 
     def end_turn(self, state) -> None:
         """Ends the turn : the enemy attacks (see :meth:`enemy_attack`), the statuses and the enemies react (``END_TURN``), the
-        end of the run is checked, a ritual that succeeded takes effect, then the next turn starts and its attack is prepared. What protected the character only
+        end of the run is checked, then the next turn starts and its attack is prepared. What protected the character only
         lasts for this turn.
 
         :param state: The current game state
@@ -483,10 +490,6 @@ class BattleState:
         # A reaction can have ended the battle
         if state.is_over or state.battle is not self:
             return
-        if self.ritual_succeeded:
-            self._banish(state)
-            if state.battle is not self:
-                return
         self.turn += 1
         self.damage_taken_percent = 100
         self.enemy_miss_chance = 0

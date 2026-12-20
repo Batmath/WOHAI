@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from enum import Enum
+from enum import Enum, IntEnum
 from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
@@ -45,6 +45,22 @@ BLACK_MARKET = "BLACK MARKET"
 """Tag of the statuses (ex : a perk) that let the character see the hidden item of the shops and sell the
 :data:`ILLICIT` items."""
 
+IGNORE_THREAT = "IGNORE THREAT"
+"""Tag of what lets the character ignore the threat level of every location (see :class:`ThreatLevel`)."""
+
+class ThreatLevel(IntEnum):
+    """
+    Enumeration of the threat levels of a location, from the safest to the most dangerous. They can be compared
+    (``ThreatLevel.LOW < ThreatLevel.DOOMED``). What each one does is in :mod:`environment.gamestate` (see
+    :meth:`environment.gamestate.GameState.threat`).
+
+    Members : ``SAFE``, ``LOW``, ``DANGEROUS`` and ``DOOMED``.
+    """
+    SAFE = 0
+    LOW = 1
+    DANGEROUS = 2
+    DOOMED = 3
+
 class Trigger(Enum):
     """
     Enumeration of the moments of the game that can trigger an effect.
@@ -56,7 +72,8 @@ class Trigger(Enum):
 
     Members :
 
-    - ``END_TURN``, ``ON_INVESTIGATION``.
+    - ``END_TURN``, ``ON_INVESTIGATION``, and ``ON_VISIT`` : the character enters a place, investigated or not
+      (``state.location``).
     - ``ON_HIT`` : an attack of the player hits an enemy (``state.battle.target``), before its damage. ``ON_DAMAGE`` : the
       attack of an enemy has hit the character.
     - ``ON_STAMINA_ZERO`` and ``ON_REASON_ZERO`` : the current Stamina or Reason falls to 0 or below, in or out of
@@ -75,6 +92,7 @@ class Trigger(Enum):
     ON_DAMAGE = "on-damage"
     END_TURN = "end-turn"
     ON_INVESTIGATION = "on-investigation"
+    ON_VISIT = "on-visit"
     ON_STAMINA_ZERO = "on-stamina-zero"
     ON_REASON_ZERO = "on-reason-zero"
     BEFORE_STAT_CHANGE = "before-stat-change"

@@ -17,8 +17,8 @@ from environment.items import Item
 from environment.location import MAX_ACTIVE_SUB_LOCATIONS
 from environment.mystery import MysteryProgress
 from environment.passives import ThrowDamageBonus
-from environment.status import ConditionsUnmet, Status, Usable
-from environment.types import BLACK_MARKET, ILLICIT, StatName, Timeline, Trigger
+from environment.status import ConditionsUnmet, Rule, Status, Triggerable, Usable
+from environment.types import BLACK_MARKET, IGNORE_THREAT, ILLICIT, StatName, ThreatLevel, Timeline, Trigger
 
 ZERO_TRIGGERS = {StatName.STA: Trigger.ON_STAMINA_ZERO, StatName.REA: Trigger.ON_REASON_ZERO}
 """Trigger emitted when each stat falls to 0 or below (see :meth:`GameState.check_stats`)."""
@@ -40,6 +40,16 @@ OFFERED_PERKS = 3
 
 PERK_REROLL_DOOM = 4
 """Doom added when the perks offered are drawn again."""
+
+# What each threat level does (wiki : Threat Level). TODO : how much bigger the losses are isn't documented : 1 is assumed.
+THREAT_CHECK_MODIFIER = {ThreatLevel.SAFE: 0, ThreatLevel.LOW: 1, ThreatLevel.DANGEROUS: 1, ThreatLevel.DOOMED: 2}
+"""Added to the die of the skill checks made at a location, for each threat level."""
+
+THREAT_EXTRA_LOSS = {ThreatLevel.SAFE: 0, ThreatLevel.LOW: 0, ThreatLevel.DANGEROUS: 1, ThreatLevel.DOOMED: 1}
+"""Added to each loss of Stamina or Reason in an event or a fight at a location, for each threat level."""
+
+THREAT_INVESTIGATION_DOOM = {ThreatLevel.SAFE: 0, ThreatLevel.LOW: 0, ThreatLevel.DANGEROUS: 0, ThreatLevel.DOOMED: 1}
+"""Added to the Doom of each investigation of a location, for each threat level."""
 
 # TODO : The Stamina or Reason recovered depends on the difficulty (3, 4 or 5), once the difficulty exists.
 LEVEL_UP_GAINS = {StatName.STR: 1, StatName.DEX: 1, StatName.PER: 1, StatName.KNW: 1, StatName.CHA: 1, StatName.LCK: 1,
@@ -125,7 +135,7 @@ class GameState:
     :param seed: Seed of the run. Defaults to 0.
     :type seed: int, optional
 
-    :param location: Where the character is. None if it isn't anywhere yet. Defaults to None.
+    :param location: Where the character is at the start. Defaults to ``home``.
     :type location: :class:`environment.location.Location`, optional
 
     :param last_stand: Option of the game : during a battle, Stamina or Reason can go down to -5 without the character
@@ -170,6 +180,31 @@ class GameState:
         to the last (see :meth:`reveal_ritual`). Defaults to 0.
     :type ritual_hint_chance: float, optional
 
+    :param home: Where the character is between two mysteries (choosing the next one, taking a bath, reaching the storage).
+        It can't be reached during a mystery : a home to rest in is an ordinary location of the city. None if there is none.
+        Defaults to None.
+    :type home: :class:`environment.location.Location`, optional
+
+    :param locations: Locations of the city, without their sub-locations. Defaults to none.
+    :type locations: list[:class:`environment.location.Location`], optional
+
+    :param mysteries: Mysteries the run can have. Defaults to none.
+    :type mysteries: list[:class:`environment.mystery.Mystery`], optional
+
+    :param number_of_mysteries: Number of mysteries drawn among ``mysteries`` for the run, solved in the order the player
+        wants. Before the first one starts, they can be drawn again as many times as wanted (see :meth:`reroll_mysteries`).
+        None to keep them all. Defaults to None.
+    :type number_of_mysteries: int, optional
+    :type mysteries: list[:class:`environment.mystery.Mystery`], optional
+
+    :param final_mystery: Mystery that only becomes possible once the others are solved. The run is won when there is none
+        left. Defaults to None.
+    :type final_mystery: :class:`environment.mystery.Mystery`, optional
+
+    :param rules: Rules of the game itself, active during the whole run, that belong to no status (ex : a bonus for never
+        resting during a mystery, enemies stronger after each mystery). Defaults to none.
+    :type rules: list[:class:`environment.status.Rule`], optional
+
     The town statuses that are active are in ``town_statuses``. They are ordinary statuses : their rules react like those
     of the character (see :meth:`emit`). A condition can also test if one is active (see :meth:`has_town_status`).
     """
@@ -178,8 +213,11 @@ class GameState:
                  timeline:Timeline = Timeline.A, god:God|None = None, global_events:list|None = None,
                  town_effects:list[Status]|None = None, perks:list[Perk]|None = None, filler_perk:Perk|None = None,
                  all_perks:bool = False, combat_actions:list[CombatAction]|None = None,
-                 ritual_choices:tuple[str, ...] = (), ritual_hint_chance:float = 0):
+                 ritual_choices:tuple[str, ...] = (), ritual_hint_chance:float = 0,
+                 home = None, locations:list|None = None, mysteries:list|None = None, final_mystery = None, number_of_mysteries:int|None = None,
+                 rules:list[Rule]|None = None):
         self.character = character
+        self.reactions = Triggerable(rules)
         self.seed = seed
         self.event_rng = random.Random(f"{seed}-events")
         self.shop_rng = random.Random(f"{seed}-shop")
@@ -204,18 +242,31 @@ class GameState:
         self.city_planning_open = True
         # Offer of the shop visited, the hidden item included (see ShopLocation.visible_offer)
         self.shop_offer:list = []
+        # The changes of the threat level of the locations (see change_threat), and whether an action was done in the current place
+        self.threat_changes:dict = {}
+        self.acted_here = False
         # The choices picked and the scenes reached during the run, in order
         self.log:list[str] = []
         self.god = god
         self.global_events = list(global_events or [])
         self.town_effects = list(town_effects or [])
         self.town_statuses:list[Status] = []
-        self.location = location
+        self.home = home
+        self.locations = list(locations or [])
+        self.mystery_pool = list(mysteries or [])
+        self.number_of_mysteries = number_of_mysteries
+        self.mystery_rng = random.Random(f"{seed}-mysteries")
+        # The mysteries of this run
+        self.mysteries = self._draw_mysteries()
+        self.final_mystery = final_mystery
+        self.location = location if location is not None else home
         self.last_stand = last_stand
         self.battle:BattleState|None = None
         # The last scene reached : its choices are those to offer to the player
         self.scene = None
         self.flags:set[str] = set()
+        # What the game data needs to remember during the run, by name (ex : the students met, how many wishes were made)
+        self.notes:dict = {}
         self.mystery_flags:set[str] = set()
         # How close the recurring enemy of the run is : raised by some events and by resting. Its encounter is an ordinary global
         # event, with the condition that this is 4 or more
@@ -239,8 +290,8 @@ class GameState:
 
     def emit(self, trigger:Trigger) -> None:
         """Announces a moment of the game : every active status of the character that has a rule for it reacts (see
-        :meth:`environment.character.Character.react_to`), then the god of the run, the town statuses, the rules of the
-        current mystery, and the enemies of the battle.
+        :meth:`environment.character.Character.react_to`), then the rules of the game, the god of the run, the town
+        statuses, the rules of the current mystery, and the enemies of the battle.
         Nothing happens once the run is over.
 
         :param trigger: The moment of the game that is happening
@@ -248,6 +299,7 @@ class GameState:
         """
         if not self.is_over:
             self.character.react_to(trigger, self)
+            self.reactions.react_to(trigger, self)
             if self.god is not None:
                 self.god.react_to(trigger, self)
             for status in tuple(self.town_statuses):
@@ -291,6 +343,10 @@ class GameState:
         :param source: Where the change comes from (ex : ``"combat"``). Defaults to None.
         :type source: str, optional
         """
+        # A loss in an event or a fight is bigger at a threatening location
+        if (amount < 0 and stat in ZERO_TRIGGERS and source in (None, "combat") and self.location is not None
+                and self.location.investigable):
+            amount -= THREAT_EXTRA_LOSS[self.threat(self.location)]
         context = self.announce(Trigger.BEFORE_STAT_CHANGE, StatChangeContext(stat, amount, source))
         if not context.cancelled and context.amount:
             self.character.change_stat(stat, context.amount)
@@ -356,8 +412,10 @@ class GameState:
         if location.parent is not None and location not in self.active_sub_locations(location.parent):
             raise ConditionsUnmet(f"\"{location.name}\" isn't active : it has to be enabled in City Planning")
         self.location = location
+        self.acted_here = False
         for impact in location.visit_cost:
             impact.apply(self)
+        self.emit(Trigger.ON_VISIT)
         self.check_stats()
         if not self.is_over:
             location.on_visit(self)
@@ -419,6 +477,9 @@ class GameState:
         if self.mystery is not None and not self.mystery.allowed(location):
             raise ValueError(f"\"{location.name}\" can't be investigated now during \"{self.mystery.mystery.name}\"")
         self.visit(location)
+        extra_doom = THREAT_INVESTIGATION_DOOM[self.threat(location)]
+        if extra_doom:
+            self.change_stat(StatName.DOOM, extra_doom, "threat")
         self.emit(Trigger.ON_INVESTIGATION)
         self.check_stats()
         if self.is_over:
@@ -431,6 +492,122 @@ class GameState:
             event.start.apply(self)
             self.check_stats()
         return event
+
+    def threat(self, location) -> ThreatLevel:
+        """Returns the threat level of a location now : the one it starts with, changed during the run (see
+        :meth:`change_threat`). It is ``SAFE`` for a character that ignores the threats (tag
+        :data:`environment.types.IGNORE_THREAT`). What it does :
+
+        - its skill checks are harder (:data:`THREAT_CHECK_MODIFIER`) ;
+        - its losses of Stamina and Reason, in events and fights, are bigger (:data:`THREAT_EXTRA_LOSS`) ;
+        - its investigations cost more Doom (:data:`THREAT_INVESTIGATION_DOOM`).
+
+        :param location: The location
+        :type location: :class:`environment.location.Location`
+
+        :rtype: :class:`environment.types.ThreatLevel`
+        """
+        if self.has_tag(IGNORE_THREAT):
+            return ThreatLevel.SAFE
+        level = location.threat + self.threat_changes.get(location, 0)
+        return ThreatLevel(min(max(level, ThreatLevel.SAFE), ThreatLevel.DOOMED))
+
+    def change_threat(self, location, amount:int) -> None:
+        """Changes the threat level of a location for the rest of the run (ex : -1 when the police patrols there, +1 after an
+        event). It stays between ``SAFE`` and ``DOOMED``.
+
+        :param location: The location
+        :type location: :class:`environment.location.Location`
+
+        :param amount: Number of levels added (negative to make it safer)
+        :type amount: int
+        """
+        level = min(max(location.threat + self.threat_changes.get(location, 0) + amount, ThreatLevel.SAFE), ThreatLevel.DOOMED)
+        self.threat_changes[location] = level - location.threat
+
+    def is_inside_a_place(self) -> bool:
+        """Checks if the character is inside a place that isn't investigated (ex : a shop, a doctor, the home of the city where it
+        rests) : it has to leave it before going anywhere else. The ``home`` between two mysteries isn't one.
+
+        :rtype: bool
+        """
+        return self.location is not None and self.location is not self.home and not self.location.investigable
+
+    def leave(self) -> None:
+        """Leaves the place the character is in : it goes back to the location around it, or to the city, without paying a
+        visit. The stats are checked, like each time the player leaves a screen.
+
+        :raises ConditionsUnmet: If the character isn't inside a place (see :meth:`is_inside_a_place`)
+        """
+        if not self.is_inside_a_place():
+            raise ConditionsUnmet("The character isn't inside a place")
+        self.location = self.location.parent
+        self.check_stats()
+
+    def reachable_locations(self) -> list:
+        """Returns the places the character can go to during the mystery in progress : those it can investigate (see
+        :meth:`environment.mystery.MysteryProgress.allowed`) and the others (ex : a shop). When the mystery keeps the
+        character in some locations, only these ones are returned. The character can't go where it already is, unless it is to
+        investigate it again.
+
+        :rtype: list[:class:`environment.location.Location`]
+        """
+        step = self.mystery.current_step if self.mystery is not None else None
+        if step is not None and step.area is not None:
+            places = list(step.candidates)
+        else:
+            only = self.mystery.mystery.allowed_locations if self.mystery is not None else None
+            around = list(only) if only is not None else self.locations
+            # The sub-locations of an enclosed location (ex : the rooms of a mansion) can't be reached from outside
+            places = [place for location in around
+                      for place in [location] + ([] if location.enclosed else self.active_sub_locations(location))]
+        return [place for place in places
+                if (self.mystery is not None and self.mystery.allowed(place) if place.investigable
+                    else place is not self.location)]
+
+    def _draw_mysteries(self) -> list:
+        """Draws the mysteries of the run among the pool, all of them if no number is given."""
+        if self.number_of_mysteries is None or self.number_of_mysteries >= len(self.mystery_pool):
+            return list(self.mystery_pool)
+        return self.mystery_rng.sample(self.mystery_pool, self.number_of_mysteries)
+
+    def can_reroll_mysteries(self) -> bool:
+        """Checks if the mysteries of the run can be drawn again : only before the first one starts, and if there are more of
+        them in the pool than in the run.
+
+        :rtype: bool
+        """
+        return (self.mystery is None and not self.completed_mysteries and self.number_of_mysteries is not None
+                and self.number_of_mysteries < len(self.mystery_pool))
+
+    def reroll_mysteries(self) -> None:
+        """Draws the mysteries of the run again. It costs nothing.
+
+        :raises ConditionsUnmet: If it isn't possible anymore (see :meth:`can_reroll_mysteries`)
+        """
+        if not self.can_reroll_mysteries():
+            raise ConditionsUnmet("The mysteries can only be drawn again before the first one")
+        self.mysteries = self._draw_mysteries()
+        self.log.append("New mysteries : " + ", ".join(mystery.name for mystery in self.mysteries))
+
+    def remaining_mysteries(self) -> list:
+        """Returns the mysteries the player can start : those that aren't solved, then the final one once they all are.
+
+        :rtype: list[:class:`environment.mystery.Mystery`]
+        """
+        solved = [progress.mystery for progress in self.completed_mysteries]
+        left = [mystery for mystery in self.mysteries if not any(mystery is other for other in solved)]
+        if left or self.final_mystery is None or any(self.final_mystery is other for other in solved):
+            return left
+        return [self.final_mystery]
+
+    def planned_locations(self) -> list:
+        """Returns the locations City Planning applies to (see ``default_sub_locations`` in
+        :class:`environment.location.Location`).
+
+        :rtype: list[:class:`environment.location.Location`]
+        """
+        return [location for location in self.locations if location.default_sub_locations is not None]
 
     def active_sub_locations(self, location) -> list:
         """Returns the sub-locations of a location that can be visited now : all of them, or those chosen in City Planning if
@@ -565,7 +742,7 @@ class GameState:
         damage = item.throw_damage + sum(bonus.amount for bonus in self.character.active_passives(ThrowDamageBonus))
         self.character.remove(item)
         self.battle.thrown_items.append(item)
-        if target.is_immune_to(item):
+        if target.is_immune_to(self, item):
             self.log.append(f"{item.name} has no effect on {target.name}")
             return
         self.log.append(f"{item.name} thrown at {target.name} (-{damage})")
@@ -721,13 +898,30 @@ class GameState:
         self.log.append(f"> {choice.text}")
         for impact in choice.cost:
             impact.apply(self)
-        modifier = self.location.check_modifier if self.location is not None else 0
+        modifier = THREAT_CHECK_MODIFIER[self.threat(self.location)] if self.location is not None else 0
         scene = choice.resolve(self, self.event_rng, modifier)
         scene.apply(self)
         self.check_stats()
         return scene
 
-    def start_battle(self, enemies:list, victory = None, instant_death:bool = False) -> None:
+    def act(self, choice):
+        """Plays an action of the current location (see :meth:`pick`). If the location is for a single action (see
+        ``single_action`` in :class:`environment.location.Location`), the character then leaves it.
+
+        :param choice: One of the actions of the location
+        :type choice: :class:`environment.event.Choice`
+
+        :return: The scene reached
+        :rtype: :class:`environment.event.Scene`
+        """
+        place = self.location
+        self.acted_here = True
+        scene = self.pick(choice)
+        if place.single_action and self.location is place:
+            self.location = place.parent
+        return scene
+
+    def start_battle(self, enemies:list, victory = None, instant_death:bool = False, escape = None) -> None:
         """Starts a battle : checks first that the character is alive (Last Stand doesn't carry over from one battle to
         another), then announces it (``ON_BATTLE_START``) and prepares the first attack.
 
@@ -740,6 +934,9 @@ class GameState:
         :param instant_death: True if reaching 0 Stamina or Reason always kills in this battle. Defaults to False.
         :type instant_death: bool, optional
 
+        :param escape: Scene that follows if the character runs away. None if the event then ends. Defaults to None.
+        :type escape: :class:`environment.event.Scene`, optional
+
         :raises ConditionsUnmet: If a battle is already in progress
         """
         if self.battle is not None:
@@ -747,7 +944,7 @@ class GameState:
         self.check_stats()
         if self.is_over:
             return
-        self.battle = BattleState(enemies, victory, instant_death)
+        self.battle = BattleState(enemies, victory, instant_death, escape)
         self.emit(Trigger.ON_BATTLE_START)
         self.battle.prepare_attack(self)
 
@@ -772,15 +969,17 @@ class GameState:
             battle.victory.apply(self)
 
     def escape_battle(self) -> None:
-        """Leaves the battle without winning it : nothing is gained, and the scene of the victory isn't shown. What it costs
-        (ex : some Doom) belongs to the action used to escape.
+        """Leaves the battle without winning it : nothing is gained, and the scene of the escape follows, if any. What it
+        costs (ex : some Doom) belongs to the action used to escape.
 
         :raises ConditionsUnmet: If there is no battle
         """
         if self.battle is None:
             raise ConditionsUnmet("There is no battle to escape from")
         self.log.append("The character escapes")
-        self.battle = None
+        battle, self.battle = self.battle, None
+        if battle.escape is not None:
+            battle.escape.apply(self)
 
     def reveal_ritual(self, steps:int) -> None:
         """Reveals the first steps of the secret ritual to the player, for the rest of the run (``known_ritual``). It is called
@@ -847,7 +1046,7 @@ class GameState:
     def end(self, reason:str) -> None:
         """Ends the run.
 
-        :param reason: Why the run is over (ex : ``"death"``, ``"doom"``)
+        :param reason: Why the run is over (ex : ``"death"``, ``"doom"``, ``"victory"``)
         :type reason: str
         """
         self.is_over = True
@@ -865,12 +1064,16 @@ class GameState:
         """
         self.mystery = MysteryProgress(mystery, self.timeline, self.event_rng)
         self.mystery_flags.clear()
+        # The character leaves its home : it is in the city, but at no location yet
+        if self.location is self.home:
+            self.location = None
         return self.mystery
 
     def finish_mystery(self, ending:str) -> None:
         """Records the ending reached for the current mystery, which is then completed : it gives
         :data:`MYSTERY_EXP` experience, each side quest completed gives its rewards, the statuses that only last until the end
         of the mystery disappear, and the town gets a new status, drawn among the ``town_effects`` that aren't active yet.
+        The character goes back home, and the run is won if it was the last mystery.
 
         :param ending: The ending reached (ex : ``"A"``)
         :type ending: str
@@ -895,6 +1098,10 @@ class GameState:
         possible = [status for status in self.town_effects if not self.has_town_status(status.name)]
         if possible:
             self.add_town_status(self.town_rng.choice(possible))
+        if self.home is not None:
+            self.location = self.home
+        if self.mysteries and not self.remaining_mysteries():
+            self.end("victory")
 
     def has_tag(self, tag:str) -> bool:
         """Checks if something active in the run has a tag : a status of the character (see

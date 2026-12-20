@@ -192,14 +192,15 @@ class Enemy():
         one can have a condition (ex : a side quest completed). Defaults to a new empty list.
     :type actions: list[:class:`environment.battle.CombatAction`], optional
 
-    :param allows: Function receiving one of the other combat actions, and returning False if it is disabled against this
-        enemy : ``lambda action: False`` for an enemy only fought with its own ``actions``. None if they are all enabled.
+    :param allows: Function receiving the game state and one of the other combat actions, and returning False if it is
+        disabled against this enemy : ``lambda state, action: False`` for an enemy only fought with its own ``actions``. None if they are all enabled.
         Defaults to None.
     :type allows: Callable[[:class:`environment.battle.CombatAction`], bool], optional
 
-    :param immune_to: Function receiving the attack (:class:`environment.battle.CombatAction`) or the item thrown
-        (:class:`environment.items.Item`), and returning True if it deals no damage to this enemy. None if it isn't immune to
-        anything. Defaults to None.
+    :param immune_to: Function receiving the game state and the attack (:class:`environment.battle.CombatAction`) or the item thrown
+        (:class:`environment.items.Item`), and returning True if it deals no damage to this enemy. Ex : immune
+        as long as the other enemy lives : ``lambda state, source: not state.battle.enemies[1].is_defeated``. None if it
+        isn't immune to anything. Defaults to None.
     :type immune_to: Callable, optional
 
     :param banishable: Indicates if the ritual of the run defeats the enemy (see
@@ -263,15 +264,18 @@ class Enemy():
         """
         return self.health <= 0
 
-    def is_immune_to(self, source) -> bool:
+    def is_immune_to(self, state, source) -> bool:
         """Checks if an attack or an item thrown deals no damage to the enemy.
+
+        :param state: The current game state
+        :type state: :class:`environment.gamestate.GameState`
 
         :param source: The attack or the item
         :type source: :class:`environment.battle.CombatAction` | :class:`environment.items.Item`
 
         :rtype: bool
         """
-        return self.immune_to is not None and bool(self.immune_to(source))
+        return self.immune_to is not None and bool(self.immune_to(state, source))
 
     def take_damage(self, amount:int) -> None:
         """Lowers the health of the enemy, down to 0. During a battle, use
