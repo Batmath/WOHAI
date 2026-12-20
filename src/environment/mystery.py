@@ -54,19 +54,26 @@ class MysteryStep:
         Defaults to an empty string.
     :type name: str, optional
 
-    :raises ValueError: If there is no location or no event
+    :param draw: Number of events drawn among ``events`` at the start of the mystery, in a random order (ex : 5 trials out of
+        8). None to show them all, in their order. Defaults to None.
+    :type draw: int, optional
+
+    :raises ValueError: If there is no location or no event, or if ``draw`` isn't between 1 and the number of events
     """
     # TODO : The text shown while searching an enclosed location (ex : "This must be the place where the key is!",
     #        alternating with the previous one) has no effect on the game, and isn't represented.
     locations: tuple[Location, ...]
     events: tuple[Event, ...]
     name: str = ""
+    draw: int|None = None
 
     def __post_init__(self):
         object.__setattr__(self, "locations", tuple(self.locations))
         object.__setattr__(self, "events", tuple(self.events))
         if not self.locations or not self.events:
             raise ValueError("MysteryStep error : a step needs at least one location and one event")
+        if self.draw is not None and not 1 <= self.draw <= len(self.events):
+            raise ValueError(f"MysteryStep error : draw must be between 1 and {len(self.events)}, not {self.draw}")
 
     @property
     def area(self) -> Location|None:
@@ -194,6 +201,8 @@ class MysteryProgress:
         self.items_discarded = 0
         # Drawn once for the whole mystery : the location of each step, or the tile of each grid
         self.drawn = [rng.choice(step.candidates) for step in self.route]
+        # The events each step shows, in order
+        self.events = [step.events if step.draw is None else tuple(rng.sample(step.events, step.draw)) for step in self.route]
 
     @property
     def is_route_over(self) -> bool:
@@ -232,7 +241,7 @@ class MysteryProgress:
         if len(step.locations) > 1:
             # Several locations : the target stays hidden, only the search is shown
             return f"{step.name} {len(self._searched)}/{len(step.locations)} searched"
-        return f"{self.target.name} {self.step_visits}/{len(step.events)}"
+        return f"{self.target.name} {self.step_visits}/{len(self.events[self.step_index])}"
 
     def allowed(self, location:Location) -> bool:
         """Checks if the player can investigate a location for the mystery : when shut in an enclosed location, only its
@@ -285,9 +294,9 @@ class MysteryProgress:
             self._searched.add(location)
         if location is not self.target:
             return None
-        event = step.events[self.step_visits]
+        event = self.events[self.step_index][self.step_visits]
         self.step_visits += 1
-        if self.step_visits == len(step.events):
+        if self.step_visits == len(self.events[self.step_index]):
             self._next_step()
         return event
 
