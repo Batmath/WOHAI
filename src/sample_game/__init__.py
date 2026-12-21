@@ -1,6 +1,6 @@
 """
 A small game made up from scratch, to try the engine : the town of Hollowmere, where the bell of the old chapel rings by
-itself. Nothing in it comes from an existing game.
+itself. Three gods sleep under it. Nothing in it comes from an existing game.
 
     python src/cli.py --game sample_game.game
 

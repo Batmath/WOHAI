@@ -3,6 +3,9 @@ from environment.battle import CombatAction
 from environment.items import Weapon
 from environment.types import ActionCategory, EnemyType, StatName
 
+NO_FLEEING = "NO FLEEING"
+"""Tag preventing the character from fleeing a fight (ex : a god)."""
+
 OFFENSIVE, DEFENSIVE, SUPPORT, SPIRITUAL = ActionCategory
 
 RITE = ("Kneel", "Chant")
@@ -39,7 +42,7 @@ STRIKE = CombatAction("Strike", OFFENSIVE, lambda state: _weapon(state).speed, d
                       time_saved=lambda state: 3 * state.character.stat(_weapon(state).melee_damage_stat))
 GUARD = CombatAction("Guard", DEFENSIVE, 140, _guard, time_saved=lambda state: 5 * state.character.stat(StatName.STR))
 SIDESTEP = CombatAction("Sidestep", DEFENSIVE, 120, _sidestep, time_saved=lambda state: 6 * state.character.stat(StatName.DEX))
-FLEE = CombatAction("Flee", DEFENSIVE, 90, _flee)
+FLEE = CombatAction("Flee", DEFENSIVE, 90, _flee, condition=lambda state: not state.has_tag(NO_FLEEING))
 FOCUS = CombatAction("Focus", SUPPORT, 40, lambda state: setattr(state.battle, "hit_bonus", state.battle.hit_bonus + 15))
 KNEEL, CHANT = (CombatAction(step, SPIRITUAL, 35, _rite_step(step), condition=_restless_dead) for step in RITE)
 
