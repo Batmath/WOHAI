@@ -5,6 +5,7 @@ the one chosen.
     python src/cli.py                       a new run
     python src/cli.py --seed 7              the same run each time
     python src/cli.py --character "medical student" --background savings
+    python src/cli.py --god "The Ash Mother"   the Old God of the run
     python src/cli.py --game sample_game.game   the sample game, even with a local gamedata
     python src/cli.py --game my.module      another game : a module with a function new_game(seed)
 
@@ -206,6 +207,7 @@ def main(arguments:list[str]|None = None) -> None:
     parser.add_argument("--seed", type=int, default=None, help="the same seed gives the same run (default : random)")
     parser.add_argument("--character", default=None, help="name of the character (default : the one of the game)")
     parser.add_argument("--background", default=None, help="name of the background (default : none)")
+    parser.add_argument("--god", default=None, help="name of the Old God of the run (default : drawn at random)")
     parser.add_argument("--game", default=None, help="module with a function new_game(seed) (default : the local gamedata if there is "
                         "one, otherwise the sample game)")
     options = parser.parse_args(arguments)
@@ -215,11 +217,14 @@ def main(arguments:list[str]|None = None) -> None:
         parser.error(f"no game found : {error}")
     seed = options.seed if options.seed is not None else random.randrange(10**6)
     # Only the options given : a game doesn't have to know them
-    chosen = {name: value for name, value in (("character", options.character), ("background", options.background)) if value}
+    chosen = {name: value for name, value in (("character", options.character), ("background", options.background),
+                                                     ("god", options.god)) if value}
     try:
         state = game.new_game(seed, **chosen)
     except KeyError as error:
         parser.error(f"the game doesn't know {error}")
+    except TypeError:
+        parser.error(f"this game has no option {', '.join('--' + name for name in chosen)}")
     print(f"Seed : {seed}")
     try:
         play(state)
