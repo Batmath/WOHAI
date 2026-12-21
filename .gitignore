@@ -7,6 +7,9 @@ docs/_build
 docs/source/environment*.rst
 docs/source/gamedata*.rst
 docs/source/modules.rst
+docs/source/sample_game*.rst
+docs/source/cli.rst
+docs/source/check_game.rst
 .coverage
 junit
 coverage.xml
