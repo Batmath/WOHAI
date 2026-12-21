@@ -1,6 +1,19 @@
 tracker.md
-virtual_environment/*
-virtual_environment
-.pytest_cache/*
-__pycache__/*
+.pytest_cache/
+__pycache__/
 venv
+src/environment/__pycache__
+docs/_build
+docs/source/environment*.rst
+docs/source/gamedata*.rst
+docs/source/modules.rst
+docs/source/sample_game*.rst
+docs/source/cli.rst
+docs/source/check_game.rst
+.coverage
+junit
+coverage.xml
+# Content of the game : never published
+src/gamedata/
+tests/test_gamedata/
+src/check_game.py
