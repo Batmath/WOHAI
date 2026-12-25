@@ -15,6 +15,7 @@ from environment.conditions import God, Perk, Spell
 from environment.event import skill_check_passes
 from environment.items import Item
 from environment.location import MAX_ACTIVE_SUB_LOCATIONS
+from environment.modifiers import exp_change, with_changes
 from environment.mystery import MysteryProgress
 from environment.passives import ThrowDamageBonus
 from environment.status import ConditionsUnmet, Rule, Status, Triggerable, Usable
@@ -245,7 +246,8 @@ class GameState:
         # The changes of the threat level of the locations (see change_threat), and whether an action was done in the current place
         self.threat_changes:dict = {}
         self.acted_here = False
-        # The choices picked and the scenes reached during the run, in order
+        # Everything that happens during the run, in order, for the player : where the character goes, the choices picked, the
+        # scenes reached, the fights, the objects, the mysteries. What can't be seen in the game is never written
         self.log:list[str] = []
         self.god = god
         self.global_events = list(global_events or [])
@@ -274,6 +276,8 @@ class GameState:
         self.timeline = timeline
         self.mystery:MysteryProgress|None = None
         self.completed_mysteries:list[MysteryProgress] = []
+        # Number of enemies defeated or banished during the run, even in a fight the character then escapes from
+        self.enemies_slain = 0
         self.is_over = False
         self.end_reason:str|None = None
         self.context = None
@@ -332,7 +336,8 @@ class GameState:
     def change_stat(self, stat:StatName, amount:int, source:str|None = None) -> None:
         """Changes a current stat of the character, after announcing it (``BEFORE_STAT_CHANGE``) : the statuses can modify
         or cancel the change (ex : a background preventing any recovery of Stamina and Reason). Every change of a stat
-        during the game goes through it.
+        during the game goes through it. The log tells when the change isn't the one expected (ex : ``STA : -3 instead of -2``
+        at a dangerous location).
 
         :param stat: The stat to change
         :type stat: :class:`environment.types.StatName`
@@ -343,6 +348,7 @@ class GameState:
         :param source: Where the change comes from (ex : ``"combat"``). Defaults to None.
         :type source: str, optional
         """
+        expected, before = amount, self._value(stat)
         # A loss in an event or a fight is bigger at a threatening location
         if (amount < 0 and stat in ZERO_TRIGGERS and source in (None, "combat") and self.location is not None
                 and self.location.investigable):
@@ -350,6 +356,12 @@ class GameState:
         context = self.announce(Trigger.BEFORE_STAT_CHANGE, StatChangeContext(stat, amount, source))
         if not context.cancelled and context.amount:
             self.character.change_stat(stat, context.amount)
+        self._log_difference(stat.value, self._value(stat) - before, expected)
+
+    def _log_difference(self, name:str, real:int, expected:int) -> None:
+        """Writes a change in the log if it isn't the one expected (changed by a status or a threat, or stopped by a limit)."""
+        if real != expected:
+            self.log.append(f"{name} : {real:+d} instead of {expected:+d}")
 
     def change_exp(self, amount:int) -> None:
         """Changes the experience of the character, never below 0, after announcing it (``BEFORE_EXP_CHANGE``).
@@ -357,8 +369,10 @@ class GameState:
         :param amount: The amount to add (negative for a loss)
         :type amount: int
         """
+        expected, before = amount, self.character.exp
         amount = self.announce(Trigger.BEFORE_EXP_CHANGE, ExpChangeContext(amount)).amount
         self.character.exp = max(0, self.character.exp + amount)
+        self._log_difference("EXP", self.character.exp - before, expected)
 
     def gain(self, obj) -> None:
         """Gives an item or a status to the character (see :meth:`environment.character.Character.add`), then announces
@@ -394,7 +408,9 @@ class GameState:
         :rtype: bool
         """
         passed = skill_check_passes(self.character.stat(stat), rng, modifier)
-        return self.announce(Trigger.BEFORE_CHECK_RESOLVED, CheckContext(stat, passed)).passed
+        passed = self.announce(Trigger.BEFORE_CHECK_RESOLVED, CheckContext(stat, passed)).passed
+        self.log.append(f"{stat.value} check : {'success' if passed else 'failure'}")
+        return passed
 
     def visit(self, location) -> None:
         """Moves the character to a location and pays what the visit costs (``visit_cost``, ex : +4% Doom for the shop),
@@ -407,10 +423,19 @@ class GameState:
         :raises ConditionsUnmet: If it is a sub-location that isn't active (see :meth:`toggle_sub_location`), or during a
             battle
         """
+        self._go_to(location, f"Goes to {location.name}", location.visit_cost)
+
+    def _go_to(self, location, reason:str, told:list) -> None:
+        """Does what :meth:`visit` describes.
+
+        :param reason: What the character does, for the log (ex : ``"Goes to Hospital"``)
+        :param told: The changes to write next to it
+        """
         if self.battle is not None:
             raise ConditionsUnmet("The character can't leave during a battle")
         if location.parent is not None and location not in self.active_sub_locations(location.parent):
             raise ConditionsUnmet(f"\"{location.name}\" isn't active : it has to be enabled in City Planning")
+        self.log.append(with_changes(reason, told))
         self.location = location
         self.acted_here = False
         for impact in location.visit_cost:
@@ -476,9 +501,10 @@ class GameState:
             raise ValueError(f"\"{location.name}\" can't be investigated")
         if self.mystery is not None and not self.mystery.allowed(location):
             raise ValueError(f"\"{location.name}\" can't be investigated now during \"{self.mystery.mystery.name}\"")
-        self.visit(location)
+        self._go_to(location, f"Investigates {location.name}", [*location.visit_cost, exp_change(INVESTIGATION_EXP)])
         extra_doom = THREAT_INVESTIGATION_DOOM[self.threat(location)]
         if extra_doom:
+            self.log.append(f"{location.name} is {self.threat(location).name.lower()} (+{extra_doom} DOOM)")
             self.change_stat(StatName.DOOM, extra_doom, "threat")
         self.emit(Trigger.ON_INVESTIGATION)
         self.check_stats()
@@ -541,6 +567,7 @@ class GameState:
         """
         if not self.is_inside_a_place():
             raise ConditionsUnmet("The character isn't inside a place")
+        self.log.append(f"Leaves {self.location.name}")
         self.location = self.location.parent
         self.check_stats()
 
@@ -642,15 +669,48 @@ class GameState:
         active = self.active_sub_locations(location)
         if sub_location in active:
             active.remove(sub_location)
+            self.log.append(f"Disables {sub_location.name}")
         elif len(active) >= MAX_ACTIVE_SUB_LOCATIONS:
             raise ConditionsUnmet(f"\"{location.name}\" already has {len(active)} active sub-locations : disable one first")
         else:
             active.append(sub_location)
+            self.log.append(f"Enables {sub_location.name}")
         self.city_planning[location] = active
 
     def close_city_planning(self) -> None:
         """Confirms City Planning : the active sub-locations can't be changed anymore during the run."""
         self.city_planning_open = False
+        self.log.append("City planning confirmed")
+
+    def equip(self, item) -> None:
+        """Equips an item of the inventory (see :meth:`environment.character.Character.equip`) and writes it in the log.
+
+        :param item: The item
+        :type item: :class:`environment.items.Item`
+        """
+        self.character.equip(item)
+        self.log.append(f"Equips {item.name}")
+
+    def store(self, item) -> None:
+        """Moves an item from the inventory to the storage, then checks the stats : in the game, it is done when the player
+        leaves the storage.
+
+        :param item: The item
+        :type item: :class:`environment.items.Item`
+        """
+        self.character.send_storage(item)
+        self.log.append(f"Stores {item.name}")
+        self.check_stats()
+
+    def take(self, item) -> None:
+        """Moves an item from the storage to the inventory, then checks the stats, like :meth:`store`.
+
+        :param item: The item
+        :type item: :class:`environment.items.Item`
+        """
+        self.character.transfer_to_inventory(item)
+        self.log.append(f"Takes {item.name}")
+        self.check_stats()
 
     def _check_owned(self, obj, kinds:tuple = (Usable,)) -> None:
         """Checks that an object can be used or discarded by the character.
@@ -701,6 +761,8 @@ class GameState:
         self._check_owned(obj)
         if not self.can_use(obj):
             raise ConditionsUnmet(f"\"{obj.name}\" can't be used now")
+        cost = f" (-{obj.reason_cost} REA)" if isinstance(obj, Spell) and obj.reason_cost else ""
+        self.log.append(f"{'Casts' if isinstance(obj, Spell) else 'Uses'} {obj.name}{cost}")
         if isinstance(obj, Spell) and obj.reason_cost:
             self.change_stat(StatName.REA, -obj.reason_cost, "spell")
         obj.use_effect(self)
@@ -708,6 +770,8 @@ class GameState:
         # It may already have been removed by the effect
         if obj.consume_chance and self.event_rng.random() < obj.consume_chance and self.character.has(obj):
             self.character.remove(obj)
+            if obj.consume_chance < 1:
+                self.log.append(f"{obj.name} is used up")
             if obj.consume_effect is not None:
                 obj.consume_effect(self)
 
@@ -775,6 +839,7 @@ class GameState:
         if not self.can_discard(obj):
             raise ConditionsUnmet(f"\"{obj.name}\" can't be discarded now")
         self.character.remove(obj)
+        self.log.append(f"Discards {obj.name}")
         if isinstance(obj, Item) and self.mystery is not None:
             self.mystery.items_discarded += 1
         if obj.discard_effect is not None:
@@ -850,6 +915,7 @@ class GameState:
         """
         if self.offered_perks is None:
             raise ConditionsUnmet("No level up is in progress")
+        self.log.append(f"Other perks (+{PERK_REROLL_DOOM} DOOM)")
         self.change_stat(StatName.DOOM, PERK_REROLL_DOOM)
         self.check_stats()
         self.offered_perks = self.draw_perks()
@@ -877,6 +943,8 @@ class GameState:
         self.offered_perks = None
         self.character.exp -= self.character.level_up_exp
         self.character.level += 1
+        self.log.append(f"Level {self.character.level} : {perk.name if perk is not None else 'no perk'}, "
+                        f"+{LEVEL_UP_GAINS[stat]} {stat.value}")
         if perk is not None:
             self.gain(copy.deepcopy(perk))
         self.change_stat(stat, LEVEL_UP_GAINS[stat])
@@ -895,7 +963,7 @@ class GameState:
         """
         if not choice.condition_met(self):
             raise ConditionsUnmet(f"The choice \"{choice.text}\" is locked : its condition isn't met")
-        self.log.append(f"> {choice.text}")
+        self.log.append(with_changes(f"> {choice.text}", choice.cost))
         for impact in choice.cost:
             impact.apply(self)
         modifier = THREAT_CHECK_MODIFIER[self.threat(self.location)] if self.location is not None else 0
@@ -945,6 +1013,7 @@ class GameState:
         if self.is_over:
             return
         self.battle = BattleState(enemies, victory, instant_death, escape)
+        self.log.append("Turn 1")
         self.emit(Trigger.ON_BATTLE_START)
         self.battle.prepare_attack(self)
 
@@ -956,6 +1025,7 @@ class GameState:
         The death isn't checked here : in Last Stand, a character that wins below 0 can still recover before the next check
         (see :meth:`check_stats`).
         """
+        self.log.append(f"Fight won (+{sum(enemy.xp for enemy in self.battle.enemies)} EXP)")
         for item in self.battle.thrown_items:
             self.character.add(item)
         for enemy in self.battle.enemies:
@@ -1051,6 +1121,7 @@ class GameState:
         """
         self.is_over = True
         self.end_reason = reason
+        self.log.append(f"End of the run : {reason}")
 
     def set_mystery(self, mystery) -> MysteryProgress:
         """Records that a new mystery starts : what is drawn for it is drawn, and what could only be done once per
@@ -1064,6 +1135,7 @@ class GameState:
         """
         self.mystery = MysteryProgress(mystery, self.timeline, self.event_rng)
         self.mystery_flags.clear()
+        self.log.append(f"Mystery started : {mystery.name}")
         # The character leaves its home : it is in the city, but at no location yet
         if self.location is self.home:
             self.location = None
@@ -1083,9 +1155,11 @@ class GameState:
         if self.mystery is None:
             raise ValueError("No mystery is in progress")
         self.mystery.ending = ending
+        self.log.append(f"Mystery solved : {self.mystery.mystery.name}, ending {ending} (+{MYSTERY_EXP} EXP)")
         # All checked before the first reward, so that a reward can't complete another side quest
         completed = [quest for quest in self.mystery.mystery.side_quests if quest.condition(self)]
         for quest in completed:
+            self.log.append(with_changes(f"Side quest completed : {quest.name}", quest.rewards))
             for impact in quest.rewards:
                 impact.apply(self)
         self.change_exp(MYSTERY_EXP)
@@ -1134,3 +1208,4 @@ class GameState:
         """
         if not self.has_town_status(status.name):
             self.town_statuses.append(status)
+            self.log.append(f"New in the town : {status.name}")

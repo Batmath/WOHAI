@@ -67,6 +67,21 @@ class Impact:
         return f"{self.amount:+d} {self.name}" if self.amount and self.name else self.name
 
 
+def with_changes(text:str, impacts:list) -> str:
+    """Returns a text followed by the changes the player is told about. Ex : ``You rest. (+3 STA, +3 REA)``.
+
+    :param text: The text
+    :type text: str
+
+    :param impacts: The changes. Those without a name aren't told
+    :type impacts: list[:class:`Impact`]
+
+    :rtype: str
+    """
+    told = [impact.describe() for impact in impacts if impact.describe()]
+    return f"{text} ({', '.join(told)})" if told else text
+
+
 def stat_change(amount:int, stat:StatName, source:str|None = None) -> Impact:
     """Creates an impact changing a current stat of the character (see
     :meth:`environment.gamestate.GameState.change_stat`). Ex : ``stat_change(-4, StatName.REA)``.
@@ -145,7 +160,11 @@ def object_change(obj, amount:int) -> Impact:
     def change(state, amount):
         if amount > 0:
             for _ in range(amount):
-                state.gain(copy.deepcopy(state.event_rng.choice(pool) if pool else obj))
+                gained = copy.deepcopy(state.event_rng.choice(pool) if pool else obj)
+                if pool:
+                    # The scene only told what it could be
+                    state.log.append(f"Gets {gained.name}")
+                state.gain(gained)
             return
         if amount == -1 and state.character.has(obj):
             state.character.remove(obj)

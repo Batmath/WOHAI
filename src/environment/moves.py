@@ -13,12 +13,12 @@ A move never shows what the player can't see (ex : the hidden item of a shop, th
 """
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
 
 from environment.conditions import Spell
 from environment.event import CheckedChoice, Choice
 from environment.gamestate import LEVEL_UP_GAINS, THREAT_INVESTIGATION_DOOM
 from environment.location import MAX_ACTIVE_SUB_LOCATIONS, ShopLocation
+from environment.modifiers import with_changes
 
 
 @dataclass(frozen=True)
@@ -47,11 +47,6 @@ def _call(method:str, *args) -> Callable:
     """Returns a function calling a method of the game state with these arguments."""
     return lambda state: getattr(state, method)(*args)
 
-def _with_cost(text:str, cost:list) -> str:
-    """Returns a text followed by what it costs. Ex : ``Investigate Forest (+1 DOOM)``."""
-    told = [impact.describe() for impact in cost if impact.describe()]
-    return f"{text} ({', '.join(told)})" if told else text
-
 def choice_text(choice) -> str:
     """Returns the text of a choice with what the player knows about it : the stat checked, and the cost. Ex :
     ``Force the door [STR] (-1 STA)``.
@@ -63,15 +58,7 @@ def choice_text(choice) -> str:
     """
     checked = f" [{choice.skill_check.value}]" if isinstance(choice, CheckedChoice) else ""
     told = choice.outcome.impacts if type(choice) is Choice and choice.tells_outcome else []
-    return _with_cost(choice.text + checked, choice.cost + told)
-
-def _moved_item(move:Callable) -> Callable:
-    """Returns a function moving an item between the inventory and the storage, then checking the stats : in the game, it is
-    done when the player leaves the storage."""
-    def play(state):
-        move()
-        state.check_stats()
-    return play
+    return with_changes(choice.text + checked, choice.cost + told)
 
 def _menu_of(state, obj) -> tuple[str, ...]:
     """Returns the menu of an object of the character : its kind, then its name."""
@@ -95,7 +82,7 @@ def item_moves(state) -> list[Move]:
     character = state.character
     usable = character.equipped_items() + character.inventory + character.spells + character.allies
     moves = [Move(_use_text(obj), _call("use", obj), _menu_of(state, obj)) for obj in usable if state.can_use(obj)]
-    moves += [Move(f"Equip {item.name}", lambda state, item=item: state.character.equip(item), ("Items", item.name))
+    moves += [Move(f"Equip {item.name}", _call("equip", item), ("Items", item.name))
               for item in character.inventory if item.is_equippable]
     items = character.equipped_items() + character.inventory
     moves += [Move(f"Sell {item.name} (+{item.sell_price} FND)", _call("sell", item), ("Items", item.name))
@@ -112,10 +99,10 @@ def storage_moves(state) -> list[Move]:
     if state.location is None or not state.location.has_storage:
         return []
     character = state.character
-    moves = [Move(f"Store {item.name}", _moved_item(partial(character.send_storage, item)), ("Storage",))
+    moves = [Move(f"Store {item.name}", _call("store", item), ("Storage",))
              for item in character.inventory]
     if not character.inventory_is_full:
-        moves += [Move(f"Take {item.name}", _moved_item(partial(character.transfer_to_inventory, item)), ("Storage",))
+        moves += [Move(f"Take {item.name}", _call("take", item), ("Storage",))
                   for item in character.storage]
     return moves
 
@@ -238,10 +225,10 @@ def town_moves(state) -> list[Move]:
         if state.can_reroll_mysteries():
             moves.append(Move("Other mysteries", _call("reroll_mysteries"), ("Choose a mystery",)))
     else:
-        moves = [Move(_with_cost(f"Investigate {place.name}{_threat_text(state, place)}", place.visit_cost), _call("investigate", place),
+        moves = [Move(with_changes(f"Investigate {place.name}{_threat_text(state, place)}", place.visit_cost), _call("investigate", place),
                       _place_menu(place))
                  if place.investigable else
-                 Move(_with_cost(f"Go to {place.name}", place.visit_cost), _call("visit", place), _place_menu(place))
+                 Move(with_changes(f"Go to {place.name}", place.visit_cost), _call("visit", place), _place_menu(place))
                  for place in state.reachable_locations()]
     if state.character.can_level_up():
         moves.append(Move("Level up", _call("start_level_up")))

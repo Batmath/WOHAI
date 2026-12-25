@@ -45,7 +45,7 @@ Ex : ::
 """
 import random
 
-from environment.modifiers import Impact, stat_change
+from environment.modifiers import Impact, stat_change, with_changes
 from environment.status import ConditionsUnmet
 from environment.types import Condition, StatName
 
@@ -122,8 +122,7 @@ class Scene:
         :param state: The current game state, which contains the character
         :type state: :class:`environment.gamestate.GameState`
         """
-        changes = ", ".join(impact.describe() for impact in self.impacts if impact.describe())
-        state.log.append(f"{self.text} ({changes})" if changes else self.text)
+        state.log.append(with_changes(self.text, self.impacts))
         state.scene = self
         for impact in self.impacts:
             impact.apply(state)

@@ -315,7 +315,7 @@ class ShopLocation(Location):
         self._check_inside(state)
         if self.reroll_doom is None:
             raise ConditionsUnmet(f"The offer of \"{self.name}\" can't be drawn again")
-        state.change_stat(StatName.DOOM, self.reroll_doom, "reroll")
         state.log.append(f"Rerolls the offer (+{self.reroll_doom} DOOM)")
+        state.change_stat(StatName.DOOM, self.reroll_doom, "reroll")
         self._draw_offer(state)
         state.check_stats()
