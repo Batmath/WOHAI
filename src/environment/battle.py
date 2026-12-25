@@ -189,6 +189,40 @@ class BattleState:
         # The enemy that attacks at the end of this turn. Its attack is in its next_attack
         self.attacker = None
 
+    def __str__(self):
+        """Returns a readable representation of the battle : the turn, the queue, what changes the next attacks, the ritual if
+        one was tried, then every enemy (see :meth:`environment.enemies.Enemy.__str__`) with its place in the battle. Ex : ::
+
+            FIGHT, turn 2
+              Queue : Attack, Brace
+              Hit bonus : +0%   Damage received : 100%   Enemy miss chance : 0%
+
+            1. Pit hound (MONSTER) [target, attacks this turn]
+              Health : 3/7   Power : 10   Weakness : Nothing   Skill : [??]   EXP : 4
+              - bite : 2 STA [NEXT]
+
+        :return: The representation of the battle
+        :rtype: str
+        """
+        lines = [f"FIGHT, turn {self.turn}",
+                 f"  Queue : {', '.join(action.name for action in self.queue) or 'empty'}",
+                 f"  Hit bonus : {self.hit_bonus:+}%   Damage received : {self.damage_taken_percent}%   "
+                 f"Enemy miss chance : {self.enemy_miss_chance}%"]
+        if self.ritual_steps:
+            lines.append(f"  Ritual steps : {', '.join(self.ritual_steps)}")
+        if self.last_ritual_score is not None:
+            lines.append(f"  Last ritual : {self.last_ritual_score} right")
+        if self.thrown_items:
+            lines.append(f"  Thrown : {', '.join(item.name for item in self.thrown_items)}")
+        # There is no target anymore once the battle is won
+        target = self.target if not self.is_won else None
+        for number, enemy in enumerate(self.enemies, start=1):
+            marks = [mark for mark, shown in (("defeated", enemy.is_defeated), ("target", enemy is target),
+                                              ("attacks this turn", enemy is self.attacker and not enemy.is_defeated)) if shown]
+            name, *details = str(enemy).split("\n")
+            lines += ["", f"{number}. {name}" + (f" [{', '.join(marks)}]" if marks else ""), *details]
+        return "\n".join(lines)
+
     @property
     def living_enemies(self) -> list:
         """The enemies that aren't defeated, in their order.
@@ -341,6 +375,7 @@ class BattleState:
         for enemy in banished:
             state.log.append(f"{enemy.name} is banished")
             enemy.take_damage(enemy.health)
+            state.enemies_slain += 1
         state.change_exp(RITUAL_EXP)
         if self.is_won:
             state.end_battle()
@@ -356,6 +391,9 @@ class BattleState:
         """
         start = self.enemies.index(self.attacker) + 1 if self.attacker is not None else 0
         in_order = self.enemies[start:] + self.enemies[:start]
+        if self.attacker is not None:
+            # Its attack is done : only the new attacker has one prepared
+            self.attacker.next_attack = None
         self.attacker = next((enemy for enemy in in_order if not enemy.is_defeated and enemy.attacks), None)
         if self.attacker is not None:
             self.attacker.choose_next_attack(state, state.combat_rng)
@@ -468,7 +506,11 @@ class BattleState:
         :param amount: Damage dealt
         :type amount: int
         """
+        was_defeated = enemy.is_defeated
         enemy.take_damage(amount)
+        if enemy.is_defeated and not was_defeated:
+            state.log.append(f"{enemy.name} is defeated")
+            state.enemies_slain += 1
         if self.is_won:
             state.end_battle()
         elif self.attacker is enemy and enemy.is_defeated:
@@ -491,6 +533,7 @@ class BattleState:
         if state.is_over or state.battle is not self:
             return
         self.turn += 1
+        state.log.append(f"Turn {self.turn}")
         self.damage_taken_percent = 100
         self.enemy_miss_chance = 0
         self.prepare_attack(state)
