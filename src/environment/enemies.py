@@ -256,6 +256,29 @@ class Enemy():
         enemy.next_attack = None
         return enemy
 
+    def __str__(self):
+        """Returns a readable representation of the enemy : its name, its stats, then one line per attack. The attack chosen
+        for the next turn is marked ``[NEXT]``. Ex : ::
+
+            Tallow man (MONSTER)
+              Health : 10/10   Power : 5   Weakness : fire   Skill : [??]   EXP : 6
+              - dripping hands : 2 STA
+              - smother : 3 REA [NEXT]
+
+        :return: The representation of the enemy
+        :rtype: str
+        """
+        weakness = self.weakness.value if self.weakness is not None else "Nothing"
+        lines = [f"{self.name} ({', '.join((self.enemy_type.name, *self.tags))})",
+                 f"  Health : {self.health}/{self.max_health}   Power : {self.power}   Weakness : {weakness}   "
+                 f"Skill : {self.skill or '[??]'}   EXP : {self.xp}"]
+        for attack in self.attacks:
+            effects = [f"{attack.damage} {attack.target.name}"] if attack.damage else []
+            effects += [impact.describe() for impact in attack.impacts if impact.describe()]
+            lines.append(f"  - {attack.name} : {', '.join(effects) or 'nothing'}"
+                         + (" [NEXT]" if attack is self.next_attack else ""))
+        return "\n".join(lines)
+
     @property
     def is_defeated(self) -> bool:
         """Checks if the enemy has no health left.
