@@ -67,65 +67,64 @@ def run(background, sta=10, rea=10, **stats):
     return GameState(Character(Stats(STA=sta, REA=rea, **stats), background=background, funds=4))
 
 
-# --- Tests ---
+class TestBackgrounds:
+    def test_eldritch_parasite(self):
+        state = run(ELDRITCH_PARASITE)
+        assert state.character.max_stat(STA) == 30
+        stat_change(-5, STA).apply(state)
+        stat_change(+3, STA).apply(state)                # no recovery by any means
+        stat_change(+2, StatName.STR).apply(state)       # the other stats aren't concerned
+        assert state.character.current_stats.STA == 5 and state.character.current_stats.STR == 2
 
-def test_eldritch_parasite():
-    state = run(ELDRITCH_PARASITE)
-    assert state.character.max_stat(STA) == 30
-    stat_change(-5, STA).apply(state)
-    stat_change(+3, STA).apply(state)                # no recovery by any means
-    stat_change(+2, StatName.STR).apply(state)       # the other stats aren't concerned
-    assert state.character.current_stats.STA == 5 and state.character.current_stats.STR == 2
+    def test_ill_fated(self):
+        state = run(ILL_FATED, STR=12)
+        assert state.character.exp == 133               # given once, at the start
+        choice = CheckedChoice("Force", StatName.STR, success=Scene("ok"), failure=Scene("ko"))
+        assert {choice.resolve(state, random.Random(seed)).text for seed in range(50)} == {"ko"}
 
-def test_ill_fated():
-    state = run(ILL_FATED, STR=12)
-    assert state.character.exp == 133               # given once, at the start
-    choice = CheckedChoice("Force", StatName.STR, success=Scene("ok"), failure=Scene("ko"))
-    assert {choice.resolve(state, random.Random(seed)).text for seed in range(50)} == {"ko"}
+    def test_scars(self):
+        state = run(SCARS)
+        assert state.character.max_stat(STA) == 7 and state.character.current_stats.STA == 7   # starts at its maximum
+        state.change_stat(STA, -2, source="combat")     # combat damage : 1 less
+        state.change_stat(STA, -2)                      # other losses : unchanged
+        state.change_stat(STA, -1, source="combat")     # never turned into a gain
+        assert state.character.current_stats.STA == 7 - 1 - 2 - 0
 
-def test_scars():
-    state = run(SCARS)
-    assert state.character.max_stat(STA) == 7 and state.character.current_stats.STA == 7   # starts at its maximum
-    state.change_stat(STA, -2, source="combat")     # combat damage : 1 less
-    state.change_stat(STA, -2)                      # other losses : unchanged
-    state.change_stat(STA, -1, source="combat")     # never turned into a gain
-    assert state.character.current_stats.STA == 7 - 1 - 2 - 0
+    def test_seventh_curse(self):
+        state = run(SEVENTH_CURSE)
+        assert state.character.funds == 8               # double starting funds
+        object_change(Ally("Student", tags={"HUMAN"}), 1).apply(state)
+        object_change(Ally("Dog", tags={"ANIMAL"}), 1).apply(state)
+        assert [ally.name for ally in state.character.allies] == ["Dog"]
 
-def test_seventh_curse():
-    state = run(SEVENTH_CURSE)
-    assert state.character.funds == 8               # double starting funds
-    object_change(Ally("Student", tags={"HUMAN"}), 1).apply(state)
-    object_change(Ally("Dog", tags={"ANIMAL"}), 1).apply(state)
-    assert [ally.name for ally in state.character.allies] == ["Dog"]
+    def test_start_impacts_given_once_only(self):
+        import copy
+        state = run(ILL_FATED)
+        clone = copy.deepcopy(state)
+        assert clone.character.exp == 133
 
-def test_start_impacts_given_once_only():
-    import copy
-    state = run(ILL_FATED)
-    clone = copy.deepcopy(state)
-    assert clone.character.exp == 133
+    def test_background_reacts_like_any_status(self):
+        log = []
+        marked = Background("Marked", rules=[Rule(Trigger.END_TURN, lambda state: log.append("marked"))])
+        state = run(marked)
+        state.emit(Trigger.END_TURN)
+        assert log == ["marked"] and not marked.discardable
 
-def test_background_reacts_like_any_status():
-    log = []
-    marked = Background("Marked", rules=[Rule(Trigger.END_TURN, lambda state: log.append("marked"))])
-    state = run(marked)
-    state.emit(Trigger.END_TURN)
-    assert log == ["marked"] and not marked.discardable
+    def test_mystery_rules_react(self):
+        log = []
+        place = Location(name="Place")
+        mystery = Mystery("Rules", {Timeline.A: [MysteryStep([place], [Event(0, "e", Scene("e"))])]},
+                          rules=[Rule(Trigger.ON_INVESTIGATION, lambda state: log.append("mystery"))])
+        state = run(None)
+        state.emit(Trigger.ON_INVESTIGATION)
+        state.set_mystery(mystery)
+        state.emit(Trigger.ON_INVESTIGATION)
+        assert log == ["mystery"]
 
-def test_mystery_rules_react():
-    log = []
-    place = Location(name="Place")
-    mystery = Mystery("Rules", {Timeline.A: [MysteryStep([place], [Event(0, "e", Scene("e"))])]},
-                      rules=[Rule(Trigger.ON_INVESTIGATION, lambda state: log.append("mystery"))])
-    state = run(None)
-    state.emit(Trigger.ON_INVESTIGATION)
-    state.set_mystery(mystery)
-    state.emit(Trigger.ON_INVESTIGATION)
-    assert log == ["mystery"]
-
-def test_announcements_restore_the_previous_context():
-    seen = []
-    nested = Background("Nested", rules=[
-        Rule(Trigger.ON_GAIN, lambda state: (state.change_stat(STA, -1), seen.append(type(state.context).__name__)))])
-    state = run(nested)
-    object_change(Curse("x"), 1).apply(state)
-    assert seen == ["ObjectContext"] and state.context is None
+    def test_announcements_restore_the_previous_context(self):
+        seen = []
+        nested = Background("Nested", rules=[
+            Rule(Trigger.ON_GAIN, lambda state: (state.change_stat(STA, -1), seen.append(type(state.context).__name__)))])
+        state = run(nested)
+        object_change(Curse("x"), 1).apply(state)
+        assert seen == ["ObjectContext"] and state.context is None

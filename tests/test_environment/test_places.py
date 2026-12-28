@@ -128,119 +128,116 @@ def stats(state):
     return current.STA, current.REA, current.DOOM
 
 
-# --- Hospital ---
+class TestHospital:
+    def test_hospital_has_a_doctor_and_a_pharmacy(self):
+        state = game()
+        assert [m.text for m in possible_moves(state) if m.menu == ("Hospital",)] == \
+               ["Investigate Hospital (+1 DOOM)", "Go to Doctor's office", "Go to Pharmacy (+4 DOOM)"]
 
-def test_hospital_has_a_doctor_and_a_pharmacy():
-    state = game()
-    assert [m.text for m in possible_moves(state) if m.menu == ("Hospital",)] == \
-           ["Investigate Hospital (+1 DOOM)", "Go to Doctor's office", "Go to Pharmacy (+4 DOOM)"]
+    @pytest.mark.parametrize("injury, price", [(Injury(1, "Cut", heal_price=1), 1), (Injury(2, "Broken arm", heal_price=2), 2)])
+    def test_doctor_heals_minor_for_1_and_major_for_2_with_a_treatment(self, injury, price):
+        state = game(injuries=[injury])
+        play(state, "Go to Doctor's office")
+        assert stats(state)[2] == 0                                       # entering the doctor costs nothing (seen in the game)
+        play(state, f"Heal {injury.name}")
+        assert state.character.funds == 5 - price and state.character.injuries == [] and len(state.character.effects) == 1
 
-@pytest.mark.parametrize("injury, price", [(Injury(1, "Cut", heal_price=1), 1), (Injury(2, "Broken arm", heal_price=2), 2)])
-def test_doctor_heals_minor_for_1_and_major_for_2_with_a_treatment(injury, price):
-    state = game(injuries=[injury])
-    play(state, "Go to Doctor's office")
-    assert stats(state)[2] == 0                                       # entering the doctor costs nothing (seen in the game)
-    play(state, f"Heal {injury.name}")
-    assert state.character.funds == 5 - price and state.character.injuries == [] and len(state.character.effects) == 1
+    def test_doctor_cant_heal_without_funds_or_a_curse(self):
+        state = game(funds=1, injuries=[Injury(2, "Broken arm", heal_price=2)], curses=[Curse("Curse")])
+        play(state, "Go to Doctor's office")
+        assert texts(state)[0] == "Leave Doctor's office" and not any(t.startswith("Heal") for t in texts(state))
 
-def test_doctor_cant_heal_without_funds_or_a_curse():
-    state = game(funds=1, injuries=[Injury(2, "Broken arm", heal_price=2)], curses=[Curse("Curse")])
-    play(state, "Go to Doctor's office")
-    assert texts(state)[0] == "Leave Doctor's office" and not any(t.startswith("Heal") for t in texts(state))
-
-def test_pharmacy_costs_4_doom_and_sells_one_item():
-    state = game()
-    play(state, "Go to Pharmacy")
-    assert stats(state)[2] == 4 and current_screen(state) == "place"
-    play(state, "Buy Painkiller")
-    assert state.location is HOSPITAL and [i.name for i in state.character.inventory] == ["Painkiller"]
+    def test_pharmacy_costs_4_doom_and_sells_one_item(self):
+        state = game()
+        play(state, "Go to Pharmacy")
+        assert stats(state)[2] == 4 and current_screen(state) == "place"
+        play(state, "Buy Painkiller")
+        assert state.location is HOSPITAL and [i.name for i in state.character.inventory] == ["Painkiller"]
 
 
-# --- Police station ---
+class TestPoliceStation:
+    def test_police_station_costs_1_doom(self):
+        state = game()
+        play(state, "Go to Police station")
+        assert stats(state)[2] == 1
 
-def test_police_station_costs_1_doom():
-    state = game()
-    play(state, "Go to Police station")
-    assert stats(state)[2] == 1
+    def test_patrols_make_a_location_safer_then_a_complaint_puts_it_back(self):
+        state = game()
+        play(state, "Go to Police station")
+        assert state.threat(SCHOOL) == ThreatLevel.LOW and "Request more patrols in School" in texts(state)
+        assert "Request more patrols in Hospital" not in texts(state)                # already at 0
+        play(state, "Request more patrols in School")
+        assert state.threat(SCHOOL) == ThreatLevel.SAFE and SCHOOL.threat == ThreatLevel.LOW             # the location itself doesn't change
+        play(state, "Complain about the patrols in School")
+        assert state.threat(SCHOOL) == ThreatLevel.LOW
 
-def test_patrols_make_a_location_safer_then_a_complaint_puts_it_back():
-    state = game()
-    play(state, "Go to Police station")
-    assert state.threat(SCHOOL) == ThreatLevel.LOW and "Request more patrols in School" in texts(state)
-    assert "Request more patrols in Hospital" not in texts(state)                # already at 0
-    play(state, "Request more patrols in School")
-    assert state.threat(SCHOOL) == ThreatLevel.SAFE and SCHOOL.threat == ThreatLevel.LOW             # the location itself doesn't change
-    play(state, "Complain about the patrols in School")
-    assert state.threat(SCHOOL) == ThreatLevel.LOW
+    def test_safer_location_changes_its_skill_checks(self):
+        for patrols, threshold in ((False, 5), (True, 6)):
+            passed = 0
+            for seed in range(600):
+                state = game(seed=seed)
+                if patrols:
+                    state.change_threat(SCHOOL, -1)
+                state.location = SCHOOL
+                passed += state.pick(CheckedChoice("Check", StatName.KNW, Scene("ok"), Scene("ko"))).text == "ok"
+            assert abs(passed / 600 - threshold / 12) < 0.07                   # KNW 6 : 1d12 + 1 when the school is at LOW
 
-def test_safer_location_changes_its_skill_checks():
-    for patrols, threshold in ((False, 5), (True, 6)):
-        passed = 0
-        for seed in range(600):
+    def test_sharing_information_trades_11_exp_for_1_fund(self):
+        for exp, funds, left in ((15, 6, 4), (10, 5, 10)):
+            state = game(exp=exp)
+            play(state, "Go to Police station", "Share information")
+            assert (state.character.funds, state.character.exp) == (funds, left)
+
+    def test_free_handcuffs_once(self):
+        state = game()
+        play(state, "Go to Police station", "Open the drawer")
+        assert not any(t.startswith("Open the drawer") for t in texts(state))
+        play(state, "Leave Police station", "Go to Police station")
+        assert not any(t.startswith("Open the drawer") for t in texts(state)) and len(state.character.inventory) == 1
+
+
+class TestSchool:
+    def test_school_shows_two_of_its_four_sub_locations(self):
+        state = game()
+        assert [m.text for m in possible_moves(state) if m.menu == ("School",)] == \
+               ["Investigate School [low] (+1 DOOM)", "Go to Library", "Go to Schoolyard"]
+
+    def test_library_gives_a_spell_or_exp_and_cant_be_left_before(self):
+        state = game()
+        play(state, "Go to Library")
+        assert texts(state)[:2] == ["Study old tomes (+3 DOOM)", "Make notes (+2 DOOM)"]       # no "Leave" yet
+        play(state, "Study old tomes")
+        assert len(state.character.spells) == 1 and stats(state)[2] == 3
+        assert texts(state)[0] == "Leave Library"                                              # now it can be left...
+        play(state, "Make notes")                                                              # ... or used again
+        assert state.character.exp == 5 and stats(state)[2] == 5
+        play(state, "Leave Library", "Go to Library")
+        assert texts(state)[0] != "Leave Library"                                              # a new visit
+
+    def test_school_nurse_heals_minor_injuries_for_3_doom(self):
+        state = game(injuries=[Injury(1, "Cut"), Injury(2, "Broken arm")])
+        state.city_planning_open = True
+        state.toggle_sub_location(SCHOOLYARD); state.toggle_sub_location(NURSE)
+        state.close_city_planning()
+        play(state, "Go to School nurse")
+        assert stats(state)[2] == 3 and [i.name for i in state.character.injuries] == ["Broken arm"]
+
+    def test_history_club_fourth_purchase_kills(self):
+        state = game(funds=20)
+        state.city_planning_open = True
+        state.toggle_sub_location(SCHOOLYARD); state.toggle_sub_location(CLUB)
+        state.close_city_planning()
+        play(state, "Go to History club")
+        assert stats(state)[2] == 1
+        play(state, "Buy Club spell", "Buy Club perk", "Buy Club item")
+        assert not state.is_over and state.character.funds == 14
+        play(state, "Buy Club spell")
+        assert state.end_reason == "death"
+
+    def test_schoolyard_gives_a_random_student(self):
+        names = set()
+        for seed in range(40):
             state = game(seed=seed)
-            if patrols:
-                state.change_threat(SCHOOL, -1)
-            state.location = SCHOOL
-            passed += state.pick(CheckedChoice("Check", StatName.KNW, Scene("ok"), Scene("ko"))).text == "ok"
-        assert abs(passed / 600 - threshold / 12) < 0.07                   # KNW 6 : 1d12 + 1 when the school is at LOW
-
-def test_sharing_information_trades_11_exp_for_1_fund():
-    for exp, funds, left in ((15, 6, 4), (10, 5, 10)):
-        state = game(exp=exp)
-        play(state, "Go to Police station", "Share information")
-        assert (state.character.funds, state.character.exp) == (funds, left)
-
-def test_free_handcuffs_once():
-    state = game()
-    play(state, "Go to Police station", "Open the drawer")
-    assert not any(t.startswith("Open the drawer") for t in texts(state))
-    play(state, "Leave Police station", "Go to Police station")
-    assert not any(t.startswith("Open the drawer") for t in texts(state)) and len(state.character.inventory) == 1
-
-
-# --- School ---
-
-def test_school_shows_two_of_its_four_sub_locations():
-    state = game()
-    assert [m.text for m in possible_moves(state) if m.menu == ("School",)] == \
-           ["Investigate School [low] (+1 DOOM)", "Go to Library", "Go to Schoolyard"]
-
-def test_library_gives_a_spell_or_exp_and_cant_be_left_before():
-    state = game()
-    play(state, "Go to Library")
-    assert texts(state)[:2] == ["Study old tomes (+3 DOOM)", "Make notes (+2 DOOM)"]       # no "Leave" yet
-    play(state, "Study old tomes")
-    assert len(state.character.spells) == 1 and stats(state)[2] == 3
-    assert texts(state)[0] == "Leave Library"                                              # now it can be left...
-    play(state, "Make notes")                                                              # ... or used again
-    assert state.character.exp == 5 and stats(state)[2] == 5
-    play(state, "Leave Library", "Go to Library")
-    assert texts(state)[0] != "Leave Library"                                              # a new visit
-
-def test_school_nurse_heals_minor_injuries_for_3_doom():
-    state = game(injuries=[Injury(1, "Cut"), Injury(2, "Broken arm")])
-    state.city_planning_open = True
-    state.toggle_sub_location(SCHOOLYARD); state.toggle_sub_location(NURSE)
-    state.close_city_planning()
-    play(state, "Go to School nurse")
-    assert stats(state)[2] == 3 and [i.name for i in state.character.injuries] == ["Broken arm"]
-
-def test_history_club_fourth_purchase_kills():
-    state = game(funds=20)
-    state.city_planning_open = True
-    state.toggle_sub_location(SCHOOLYARD); state.toggle_sub_location(CLUB)
-    state.close_city_planning()
-    play(state, "Go to History club")
-    assert stats(state)[2] == 1
-    play(state, "Buy Club spell", "Buy Club perk", "Buy Club item")
-    assert not state.is_over and state.character.funds == 14
-    play(state, "Buy Club spell")
-    assert state.end_reason == "death"
-
-def test_schoolyard_gives_a_random_student():
-    names = set()
-    for seed in range(40):
-        state = game(seed=seed)
-        play(state, "Go to Schoolyard", "Recruit a student")
-        names.add(state.character.allies[0].name)
-    assert len(names) == 4
+            play(state, "Go to Schoolyard", "Recruit a student")
+            names.add(state.character.allies[0].name)
+        assert len(names) == 4

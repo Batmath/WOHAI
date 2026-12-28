@@ -34,31 +34,28 @@ def random_run(seed:int, protected:bool = False, steps:int = 4000):
     return state, played
 
 
-# --- Runs ---
+class TestRuns:
+    def test_a_random_player_always_has_a_move_until_the_end(self):
+        for seed in range(150):
+            state, _ = random_run(seed)
+            assert state.is_over, f"seed {seed} : still on the screen {current_screen(state)}"
 
-def test_a_random_player_always_has_a_move_until_the_end():
-    for seed in range(150):
-        state, _ = random_run(seed)
-        assert state.is_over, f"seed {seed} : still on the screen {current_screen(state)}"
+    def test_protected_runs_reach_the_end_of_the_game(self):
+        ends = {random_run(seed, protected=True)[0].end_reason for seed in range(60)}
+        assert "victory" in ends
 
-def test_protected_runs_reach_the_end_of_the_game():
-    ends = {random_run(seed, protected=True)[0].end_reason for seed in range(60)}
-    assert "victory" in ends
+    def test_same_seed_and_same_moves_give_the_same_run(self):
+        (a, played_a), (b, played_b) = random_run(12), random_run(12)
+        assert played_a == played_b and a.log == b.log and vars(a.character.current_stats) == vars(b.character.current_stats)
 
-def test_same_seed_and_same_moves_give_the_same_run():
-    (a, played_a), (b, played_b) = random_run(12), random_run(12)
-    assert played_a == played_b and a.log == b.log and vars(a.character.current_stats) == vars(b.character.current_stats)
+    def test_listing_the_moves_changes_nothing(self):
+        state = random_run(5, steps=40)[0]
+        other = copy.deepcopy(state)
+        for _ in range(10):
+            possible_moves(other)
+        assert [m.text for m in possible_moves(state)] == [m.text for m in possible_moves(other)]
+        assert state.event_rng.random() == other.event_rng.random() and state.combat_rng.random() == other.combat_rng.random()
 
-def test_listing_the_moves_changes_nothing():
-    state = random_run(5, steps=40)[0]
-    other = copy.deepcopy(state)
-    for _ in range(10):
-        possible_moves(other)
-    assert [m.text for m in possible_moves(state)] == [m.text for m in possible_moves(other)]
-    assert state.event_rng.random() == other.event_rng.random() and state.combat_rng.random() == other.combat_rng.random()
-
-
-# --- Fights ---
 
 HIT = CombatAction("hit", ActionCategory.OFFENSIVE, 20, damage=3, hit_chance=60)
 
@@ -72,20 +69,22 @@ def play_turn(state):
         state.battle.queue_action(state, HIT)
     state.battle.play_turn(state)
 
-def test_a_fight_ends_with_a_victory_or_a_death():
-    results = set()
-    for seed in range(60):
-        state = fight(seed)
-        while state.battle is not None and not state.is_over:
-            play_turn(state)
-        results.add(state.end_reason or "victory")
-        assert (state.battle is None) != state.is_over
-    assert results == {"victory", "death"}
 
-def test_same_seed_same_fight():
-    def log(seed):
-        state = fight(seed, health=100, damage=1)
-        for _ in range(5):
-            play_turn(state)
-        return state.log
-    assert log(1) == log(1) != log(2)
+class TestFights:
+    def test_a_fight_ends_with_a_victory_or_a_death(self):
+        results = set()
+        for seed in range(60):
+            state = fight(seed)
+            while state.battle is not None and not state.is_over:
+                play_turn(state)
+            results.add(state.end_reason or "victory")
+            assert (state.battle is None) != state.is_over
+        assert results == {"victory", "death"}
+
+    def test_same_seed_same_fight(self):
+        def log(seed):
+            state = fight(seed, health=100, damage=1)
+            for _ in range(5):
+                play_turn(state)
+            return state.log
+        assert log(1) == log(1) != log(2)
