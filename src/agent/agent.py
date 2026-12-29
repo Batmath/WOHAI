@@ -2,16 +2,26 @@ import random
 import math
 
 from environment.moves import possible_moves, current_screen
-from gamedata.game import new_game
+from sample_game.game import new_game
 from environment.gamestate import GameState
 from environment.location import ShopLocation
 from environment.types import StatName
+from environment.moves import Move
 
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator
 
 # TODO : Create logs to fetch the agent's game details.
+# Several exploration routes can be taken here, but these can be summarized in 2 questions :
+# What kind of NN architecture answers the question the best (with what architecture do we get the best results on the game), activations
+#   are also part of this question because the choice of ReLU, tanh is part of the architecture
+# What kind of weights and biases for a given Neural nework answers the question the best ?
+# Starting with a fixed Neural Network and working on the weights and biases of that NN is the current path.
+# After that we could try to implement different NN structures (that get partially/fully optimized), compare and mutated to see how they evolve.
 
+# Interesting paper on the matter : https://arxiv.org/pdf/1711.09846 (Population Based Training of Neural Networks)
+# Papers and documentions sometimes refer to 2-Layers MLP 
+# (One comment under this post does to : https://www.reddit.com/r/reinforcementlearning/comments/hm24la/how_to_choose_network_architecture_and_parameters/)
 class InvokeEndResultError(Exception):
     pass
 
@@ -28,11 +38,12 @@ class Agent():
         self.shown_turn = 0
         self.in_shop = False
         self.stats = {"REA" : [], "STA" : [], "DOOM" : [], "CHA" : [], "STR" : [], "LCK" : [], 
-                      "DEX" : [], "KNW" : [], "PER" : [], "EXP" : [], "NB_ITEMS" : [], "NB_CURSES" : [],
+                      "DEX" : [], "KNW" : [], "PER" : [], "EXP" : [], "FUNDS" : [], "NB_ITEMS" : [], "NB_CURSES" : [],
                       "NB_ALLIES" : [], "NB_INJURIES" : [], "NB_SPELLS" : [], "NB_MYSTERIES_SOLVED" : [],
                       "NB_ENEMIES_SLAIN" : [], "NB_PERK" : []}
         self.current_step_stats = None
-
+        self.rng_move_selector = random.Random(self.seed)
+        self.log = ""
         self.current_weights = {}
 
     def compute_fitness(self) -> float:
@@ -46,7 +57,7 @@ class Agent():
             mysteries += self.state.mystery.step_index / len(self.state.mystery.route)
 
         fitness = 100 * mysteries + 0.1 * self.current_step_stats["EXP"] \
-                  + 2 * self.current_step_stats["NB_ENEMIES_SLAIN"] - 0.8 * self.current_step_stats["DOOM"] \
+                  + 2 * self.current_step_stats["NB_ENEMIES_SLAIN"] - 0.3 * self.current_step_stats["DOOM"] \
                   + 0.3 * (self.current_step_stats["NB_ALLIES"] - self.stats["NB_ALLIES"][0]) \
                   + 0.2 * (self.current_step_stats["NB_SPELLS"] - self.stats["NB_SPELLS"][0]) \
                   + 0.3 * self.current_step_stats["NB_PERK"] \
@@ -60,7 +71,7 @@ class Agent():
                   + 0.3 * (self.current_step_stats["PER"] - self.stats["PER"][0]) \
                   + 0.3 * (self.current_step_stats["KNW"] - self.stats["KNW"][0]) \
                   + 0.3 * (self.current_step_stats["CHA"] - self.stats["CHA"][0]) \
-                  + 0.3 * (self.current_step_stats["LCK"] - self.stats["LCK"][0])
+                  + 0.3 * (self.current_step_stats["LCK"] - self.stats["LCK"][0]) 
 
         if self.state.end_reason == "victory":
             fitness += 500
@@ -74,7 +85,7 @@ class Agent():
         for stat in StatName:
             self.stats[stat.value].append(character.stat(stat))
         self.stats["NB_CURSES"].append(len(character.curses))
-        self.stats["EXP"].append(character.level_up_exp * character.level + character.exp)
+        self.stats["EXP"].append(character.total_exp_gained) # what was spent on levels still counts
         self.stats["NB_ALLIES"].append(len(character.allies))
         self.stats["NB_INJURIES"].append(len(character.injuries))
         self.stats["NB_SPELLS"].append(len(character.spells))
@@ -82,44 +93,53 @@ class Agent():
         self.stats["NB_ITEMS"].append(len(character.equipped_items() + character.inventory))
         self.stats["NB_MYSTERIES_SOLVED"].append(len(self.state.completed_mysteries))
         self.stats["NB_ENEMIES_SLAIN"].append(self.state.enemies_slain)
+        self.stats["FUNDS"].append(self.state.character.funds)
 
     def get_current_step_stats(self) -> None:
         self.current_step_stats = {key : value[-1] for key, value in self.stats.items() if value}
 
-    def run(self) -> None:
-        rng_move_selector = random.Random(1)
+    def run(self, max_turns:int = 1500, verbose: bool = False) -> None:
         turn = 0
         self.get_metrics_step()
-        while not self.state.is_over:
-            move = rng_move_selector.choice(possible_moves(self.state))
-            self.log_run(move, turn)
+        while not self.state.is_over and turn < max_turns:
+            move = self.select_move(self.state)  
+            if verbose:
+                self.log_run(move, turn)
             move.play(self.state)
             self.get_metrics_step()
-            turn += 1     
+            turn += 1    
+        if turn >= max_turns:
+            self.state.end_reason = "death"
+
+    def select_move(self, state) -> Move:
+        """
+        to be defined per training strategy. Default one if a strategy isn't given will be random.
+        """ 
+        move = self.rng_move_selector.choice(possible_moves(state))
+        return move
 
     def log_run(self, move, state_turn):
 
         if current_screen(self.state) == "event":
-            print()
-            print(self.state.scene.text)           
+            self.log += "\n"
+            self.log += self.state.scene.text        
             for choice in possible_moves(self.state):
-                print(f"- {choice.text}")
-            print()
+                self.log += f"- {choice.text} \n"
             
         elif isinstance(self.state.location, ShopLocation) and not self.in_shop:
             in_shop = True
-            print()
+            self.log += "\n"
             shop_items = self.state.location.visible_offer(self.state)
             for item in shop_items:
-                print(f"- Item : {item[0].name}, Price : {item[1]}")
-            print()
+                self.log += f"- Item : {item[0].name}, Price : {item[1]} \n"
+            self.log += "\n"
         elif self.state.battle is not None:
             turn = (self.state.battle, self.state.battle.turn)
             if turn != self.shown_turn:
                 self.shown_turn = turn
-                print(f"\n {self.state.battle} \n")
+                self.log += f"\n {self.state.battle} \n"
 
-        print(f"[Turn {state_turn}] Agent (STA : {self.state.character.current_stats.STA}, REA : {self.state.character.current_stats.REA}, DOOM : {self.state.character.current_stats.DOOM}%) decided to : {move.text}")
+        self.log += f"[Turn {state_turn}] Agent (STA : {self.state.character.current_stats.STA}, REA : {self.state.character.current_stats.REA}, DOOM : {self.state.character.current_stats.DOOM}%) decided to : {move.text}"
 
 
     def plot_metrics(self, path:str|None = None) -> None:
