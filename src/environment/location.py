@@ -221,12 +221,16 @@ class ShopLocation(Location):
     :param hidden_item: Indicates if the shop has the additional hidden item. Defaults to True.
     :type hidden_item: bool, optional
 
+    :param actions: What can be done there besides buying (see :class:`Location`). Defaults to none.
+    :type actions: list[:class:`environment.event.Choice`], optional
+
     :raises ValueError: If a price is negative, or if ``offer_size`` isn't positive
     """
 
     def __init__(self, stock:list, offer_size:int = 5, discount_items:list|None = None, discount_price:int = 1,
-                 name:str = "", visit_cost:list|None = None, reroll_doom:int|None = 3, hidden_item:bool = True):
-        super().__init__(name=name, visit_cost=visit_cost, investigable=False)
+                 name:str = "", visit_cost:list|None = None, reroll_doom:int|None = 3, hidden_item:bool = True,
+                 actions:list|None = None):
+        super().__init__(name=name, visit_cost=visit_cost, investigable=False, actions=actions)
         if offer_size <= 0:
             raise ValueError(f"ShopLocation error : offer_size must be positive, not {offer_size}")
         if any(price < 0 for _, price in stock) or discount_price < 0:
@@ -280,7 +284,9 @@ class ShopLocation(Location):
         if price is None:
             raise ValueError(f"\"{item.name}\" isn't offered by \"{self.name}\"")
         state.pay(price, f"Buys {item.name}")
-        state.gain(copy.deepcopy(item))
+        bought = copy.deepcopy(item)
+        state.gain(bought)
+        state.announce_buy(bought)
         state.location = self.parent
         state.check_stats()
 
@@ -302,6 +308,7 @@ class ShopLocation(Location):
         item = copy.deepcopy(state.shop_rng.choice(self.discount_items))
         state.pay(state.price(item, self.discount_price, "buy"), f"Buys a discount item : {item.name}")
         state.gain(item)
+        state.announce_buy(item)
         return item
 
     def reroll(self, state) -> None:
