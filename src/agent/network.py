@@ -10,7 +10,10 @@ from environment.modifiers import DAMAGE, add_changes, expected_changes
 from environment.moves import possible_moves, current_screen, known_check, known_impacts
 from environment.passives import StatBonus
 from environment.types import ActionCategory, DamageTarget, EnemyType, StatName, ThreatLevel
-from gamedata.gods import GODS
+try:
+    from gamedata.gods import GODS
+except ModuleNotFoundError:
+    from sample_game.gods import GODS
 
 import torch
 from torch import nn

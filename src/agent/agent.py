@@ -2,7 +2,10 @@ import random
 import math
 
 from environment.moves import possible_moves, current_screen
-from sample_game.game import new_game
+try:
+    from gamedata.game import new_game
+except ModuleNotFoundError:
+    from sample_game.game import new_game
 from environment.gamestate import GameState
 from environment.location import ShopLocation
 from environment.types import StatName
@@ -11,7 +14,6 @@ from environment.moves import Move
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator
 
-# TODO : Create logs to fetch the agent's game details.
 # Several exploration routes can be taken here, but these can be summarized in 2 questions :
 # What kind of NN architecture answers the question the best (with what architecture do we get the best results on the game), activations
 #   are also part of this question because the choice of ReLU, tanh is part of the architecture
@@ -56,7 +58,7 @@ class Agent():
         if self.state.mystery is not None:
             mysteries += self.state.mystery.step_index / len(self.state.mystery.route)
 
-        fitness = 100 * mysteries + 0.1 * self.current_step_stats["EXP"] \
+        fitness = 250 * mysteries + 0.1 * self.current_step_stats["EXP"] \
                   + 2 * self.current_step_stats["NB_ENEMIES_SLAIN"] - 0.3 * self.current_step_stats["DOOM"] \
                   + 0.3 * (self.current_step_stats["NB_ALLIES"] - self.stats["NB_ALLIES"][0]) \
                   + 0.2 * (self.current_step_stats["NB_SPELLS"] - self.stats["NB_SPELLS"][0]) \
@@ -77,6 +79,8 @@ class Agent():
             fitness += 500
         elif self.state.end_reason == "death" or self.state.end_reason == "doom":
             fitness += -500
+        elif self.state.end_reason == "max_turn":
+            fitness -= 2000
 
         return fitness
 
@@ -98,10 +102,12 @@ class Agent():
     def get_current_step_stats(self) -> None:
         self.current_step_stats = {key : value[-1] for key, value in self.stats.items() if value}
 
-    def run(self, max_turns:int = 1500, verbose: bool = False) -> None:
+    def run(self, max_turns:int = 500, verbose: bool = False) -> None:
         turn = 0
         self.get_metrics_step()
         while not self.state.is_over and turn < max_turns:
+            if verbose:
+                self.log_screen() # before select_move, which can write in the log too
             move = self.select_move(self.state)  
             if verbose:
                 self.log_run(move, turn)
@@ -109,7 +115,7 @@ class Agent():
             self.get_metrics_step()
             turn += 1    
         if turn >= max_turns:
-            self.state.end_reason = "death"
+            self.state.end_reason = "max_turn"
 
     def select_move(self, state) -> Move:
         """
@@ -118,16 +124,19 @@ class Agent():
         move = self.rng_move_selector.choice(possible_moves(state))
         return move
 
-    def log_run(self, move, state_turn):
+    def log_screen(self):
+        """Writes what the agent sees before choosing its move : the event and its choices, the items of the shop, or the fight."""
+        if not isinstance(self.state.location, ShopLocation):
+            self.in_shop = False
 
         if current_screen(self.state) == "event":
             self.log += "\n"
-            self.log += self.state.scene.text        
+            self.log += self.state.scene.text + "\n"     
             for choice in possible_moves(self.state):
                 self.log += f"- {choice.text} \n"
             
         elif isinstance(self.state.location, ShopLocation) and not self.in_shop:
-            in_shop = True
+            self.in_shop = True
             self.log += "\n"
             shop_items = self.state.location.visible_offer(self.state)
             for item in shop_items:
@@ -139,7 +148,10 @@ class Agent():
                 self.shown_turn = turn
                 self.log += f"\n {self.state.battle} \n"
 
-        self.log += f"[Turn {state_turn}] Agent (STA : {self.state.character.current_stats.STA}, REA : {self.state.character.current_stats.REA}, DOOM : {self.state.character.current_stats.DOOM}%) decided to : {move.text}"
+    def log_run(self, move, state_turn):
+        if move.kind == "reroll":
+            self.in_shop = False # the items change : they have to be written again
+        self.log += f"[Turn {state_turn}] Agent (STA : {self.state.character.current_stats.STA}, REA : {self.state.character.current_stats.REA}, DOOM : {self.state.character.current_stats.DOOM}%) decided to : {move.text} \n"
 
 
     def plot_metrics(self, path:str|None = None) -> None:
