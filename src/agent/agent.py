@@ -71,7 +71,7 @@ class Agent():
                   + 0.3 * (self.current_step_stats["PER"] - self.stats["PER"][0]) \
                   + 0.3 * (self.current_step_stats["KNW"] - self.stats["KNW"][0]) \
                   + 0.3 * (self.current_step_stats["CHA"] - self.stats["CHA"][0]) \
-                  + 0.3 * (self.current_step_stats["LCK"] - self.stats["LCK"][0]) 
+                  + 0.3 * (self.current_step_stats["LCK"] - self.stats["LCK"][0])
 
         if self.state.end_reason == "victory":
             fitness += 500
