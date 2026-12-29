@@ -15,7 +15,7 @@ written again in each event. Any other change is written directly where it is ne
 """
 import copy
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from environment.types import StatName
@@ -23,6 +23,50 @@ from environment.types import StatName
 if TYPE_CHECKING:
     # Only read by type checkers : environment.gamestate imports modules that import this one
     from environment.gamestate import GameState
+
+DAMAGE = "damage"
+"""Name of the impacts hurting an enemy (see :func:`deal_damage`)."""
+
+
+@dataclass(frozen=True)
+class Range:
+    """
+    A quantity drawn between two limits, both included, with the same chance for each integer.
+
+    Ex : ``stat_change(Range(-2, -1), StatName.REA)`` removes 1 or 2 Reason.
+
+    :param low: Lowest quantity
+    :type low: int
+
+    :param high: Highest quantity
+    :type high: int
+
+    :raises ValueError: If ``low`` is above ``high``
+    """
+    low: int
+    high: int
+
+    def __post_init__(self):
+        if self.low > self.high:
+            raise ValueError(f"Range error : {self.low} is above {self.high}")
+
+    @property
+    def mean(self) -> float:
+        """Mean of the quantities that can be drawn.
+
+        :rtype: float
+        """
+        return (self.low + self.high) / 2
+
+    def draw(self, rng) -> int:
+        """Draws a quantity.
+
+        :param rng: Random generator used
+        :type rng: random.Random
+
+        :rtype: int
+        """
+        return rng.randint(self.low, self.high)
 
 
 @dataclass(frozen=True)
@@ -39,16 +83,27 @@ class Impact:
     :type change: Callable[[:class:`environment.gamestate.GameState`, int], None]
 
     :param amount: Quantity given to ``change`` (negative to remove). 0 if the change has no quantity (ex : ending the
-        mystery). Defaults to 0.
-    :type amount: int, optional
+        mystery). If it isn't constant : a :class:`Range` if it is drawn, or a function receiving the game state (ex : damage
+        depending on a stat). Defaults to 0.
+    :type amount: int | :class:`Range` | Callable[[:class:`environment.gamestate.GameState`], int], optional
 
     :param name: What changes, shown to the player and in the logs (ex : ``"REA"``). Empty if there is nothing to
         tell the player (ex : remembering that something was done). Defaults to an empty string.
     :type name: str, optional
+
+    :param real: Function returning what is really expected to change once the statuses have modified it, by name. It receives the
+        game state and the amount. None if nothing modifies it. Defaults to None.
+    :type real: Callable[[:class:`environment.gamestate.GameState`, float], dict[str, float]], optional
+
+    :param draw: Function drawing what a random impact really gives, as a list of impacts that aren't random anymore (see
+        :func:`draw_impacts`). It receives the game state. None if only the amount can be random. Defaults to None.
+    :type draw: Callable[[:class:`environment.gamestate.GameState`], list[:class:`Impact`]], optional
     """
     change: Callable[["GameState", int], None] = field(compare=False)
-    amount: int = 0
+    amount: int|Range|Callable = 0
     name: str = ""
+    real: Callable|None = field(default=None, compare=False)
+    draw: Callable|None = field(default=None, compare=False)
 
     def apply(self, state) -> None:
         """Makes the change in the game state given.
@@ -56,15 +111,168 @@ class Impact:
         :param state: The game state of the run
         :type state: :class:`environment.gamestate.GameState`
         """
-        self.change(state, self.amount)
+        amount = self.amount
+        if isinstance(amount, Range):
+            amount = amount.draw(state.event_rng)
+        elif callable(amount):
+            amount = amount(state)
+        self.change(state, amount)
+
+    def opposite(self) -> "Impact":
+        """Returns the impact that undoes this one. Ex : ``+5 DOOM`` for ``-5 DOOM``. Its amount has to be constant."""
+        return Impact(self.change, -self.amount, self.name, self.real)
+
+    def expected(self, state) -> float:
+        """Returns the quantity to expect, without changing anything : the amount, or the mean of the range if it is drawn.
+        Ex : -1.5 for ``stat_change(Range(-2, -1), StatName.REA)``.
+
+        :param state: The game state of the run
+        :type state: :class:`environment.gamestate.GameState`
+
+        :rtype: float
+        """
+        if isinstance(self.amount, Range):
+            return self.amount.mean
+        return self.amount(state) if callable(self.amount) else self.amount
 
     def describe(self) -> str:
         """Returns the signed amount and what changes, or only the name if there is no amount.
 
-        :return: Ex : ``-4 REA``, ``+1 Knife``, ``Ending A``
+        :return: Ex : ``-4 REA``, ``+1 Knife``, ``Ending A``, ``-2 to -1 REA`` if the amount is drawn
         :rtype: str
         """
+        if isinstance(self.amount, Range):
+            return f"{self.amount.low:+d} to {self.amount.high:+d} {self.name}" if self.name else ""
+        if callable(self.amount):
+            return self.name
         return f"{self.amount:+d} {self.name}" if self.amount and self.name else self.name
+
+
+def expected_changes(impacts, state) -> dict[str, float]:
+    """Returns what impacts are expected to change, without applying them : the total for each name.
+    Ex : ``{"REA": -2, "STA": 1}``. Only what has a quantity is in it. The changes of stats are the real ones, once modified by what
+    the character has (see :meth:`environment.gamestate.GameState.expected_stat_change`).
+
+    :param impacts: The impacts
+    :type impacts: Iterable[:class:`Impact`]
+
+    :param state: The game state of the run
+    :type state: :class:`environment.gamestate.GameState`
+
+    :rtype: dict[str, float]
+    """
+    changes = {}
+    for impact in impacts:
+        if impact.name and impact.amount:
+            amount = impact.expected(state)
+            real = impact.real(state, amount) if impact.real is not None else {impact.name: amount}
+            add_changes(changes, real)
+    return changes
+
+
+def add_changes(changes:dict[str, float], others:dict[str, float]) -> None:
+    """Adds expected changes to others, name by name.
+
+    :param changes: The changes completed
+    :type changes: dict[str, float]
+
+    :param others: The changes to add
+    :type others: dict[str, float]
+    """
+    for name, amount in others.items():
+        changes[name] = changes.get(name, 0) + amount
+
+
+@dataclass(frozen=True)
+class ContextChange:
+    """
+    An effect changing the amount of what is about to happen (a change of stat, a price, experience), for the rules on the
+    ``BEFORE_...`` triggers. Like :class:`Changes`, it can be read before it happens.
+
+    Ex : ``ContextChange(-1)`` makes a loss of 2 Stamina a loss of 3.
+
+    :param amount: Amount added
+    :type amount: int
+    """
+    amount: int
+
+    def __call__(self, state) -> None:
+        state.context.amount += self.amount
+
+
+class Instead:
+    """
+    An effect cancelling a change of stat about to happen, for the rules on ``BEFORE_STAT_CHANGE`` : the impacts given are applied
+    instead. Without impacts, nothing happens. It can be read before it happens too.
+
+    Ex : ``Instead(stat_change(5, StatName.DOOM))`` for a spell that costs Doom and not Reason anymore.
+
+    :param impacts: What happens instead
+    :type impacts: :class:`Impact`
+    """
+    def __init__(self, *impacts:Impact):
+        self.impacts = impacts
+
+    def __call__(self, state) -> None:
+        state.context.cancelled = True
+        for impact in self.impacts:
+            impact.apply(state)
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+class Changes:
+    """
+    An effect made of impacts, applied in order. It is used wherever an effect is asked for (ex : ``use_effect``), but unlike an
+    ordinary function, what it changes can be read before it happens (see :func:`expected_changes`).
+
+    Ex : ``Changes(stat_change(-2, StatName.REA), stat_change(1, StatName.STA))``.
+
+    :param impacts: The impacts
+    :type impacts: :class:`Impact`
+    """
+    def __init__(self, *impacts:Impact):
+        self.impacts = impacts
+
+    def __call__(self, state) -> None:
+        for impact in self.impacts:
+            impact.apply(state)
+
+    def __deepcopy__(self, memo):
+        """Returns the effect itself : it never changes. Like this, the action of a copied item is still equal to the original."""
+        return self
+
+    def expected(self, state) -> dict[str, float]:
+        """Returns what the effect is expected to change (see :func:`expected_changes`).
+
+        :rtype: dict[str, float]
+        """
+        return expected_changes(self.impacts, state)
+
+
+def draw_impacts(impacts:list, state) -> list[Impact]:
+    """Draws everything random in impacts, without applying them, so that the player is told what really happens and not what could
+    happen. Ex : ``+1 one of Camera, Map`` becomes ``+1 Camera``, and ``-2 to -1 REA`` becomes ``-2 REA``.
+
+    :param impacts: The impacts
+    :type impacts: list[:class:`Impact`]
+
+    :param state: The game state of the run
+    :type state: :class:`environment.gamestate.GameState`
+
+    :return: The impacts to tell and to apply
+    :rtype: list[:class:`Impact`]
+    """
+    drawn = []
+    for impact in impacts:
+        if impact.draw is not None:
+            drawn += impact.draw(state)
+        elif isinstance(impact.amount, Range):
+            drawn.append(replace(impact, amount=impact.amount.draw(state.event_rng)))
+        else:
+            drawn.append(impact)
+    return drawn
 
 
 def with_changes(text:str, impacts:list) -> str:
@@ -98,7 +306,8 @@ def stat_change(amount:int, stat:StatName, source:str|None = None) -> Impact:
 
     :rtype: :class:`Impact`
     """
-    return Impact(lambda state, amount: state.change_stat(stat, amount, source), amount, stat.value)
+    return Impact(lambda state, amount: state.change_stat(stat, amount, source), amount, stat.value,
+                  lambda state, amount: state.expected_stat_change(stat, amount, source))
 
 
 def exp_change(amount:int) -> Impact:
@@ -108,6 +317,16 @@ def exp_change(amount:int) -> Impact:
     :rtype: :class:`Impact`
     """
     return Impact(lambda state, amount: state.change_exp(amount), amount, "EXP")
+
+
+def faith_change(amount:int) -> Impact:
+    """Creates an impact changing the faith of the character (see :meth:`environment.gamestate.GameState.change_faith`). Nothing
+    happens to a character that doesn't have this stat.
+
+    :rtype: :class:`Impact`
+    """
+    return Impact(lambda state, amount: state.change_faith(amount), amount, "FAITH",
+                  lambda state, amount: {"FAITH": amount} if state.character.faith is not None else {})
 
 
 def funds_change(amount:int) -> Impact:
@@ -120,6 +339,24 @@ def funds_change(amount:int) -> Impact:
     return Impact(change, amount, "FND")
 
 
+def deal_damage(amount, target:Callable|None = None) -> Impact:
+    """Creates an impact hurting an enemy of the battle, which always hits (see
+    :meth:`environment.battle.BattleState.damage`). Ex : ``deal_damage(5)``.
+
+    :param amount: Damage dealt, or a function receiving the game state
+    :type amount: int | :class:`Range` | Callable[[:class:`environment.gamestate.GameState`], int]
+
+    :param target: Function receiving the game state and returning the enemy hurt. None for the target chosen by the player.
+        Defaults to None.
+    :type target: Callable, optional
+
+    :rtype: :class:`Impact`
+    """
+    def change(state, amount):
+        state.battle.damage(state, target(state) if target is not None else state.battle.target, amount)
+    return Impact(change, amount, DAMAGE)
+
+
 def threat_change(location, amount:int) -> Impact:
     """Creates an impact changing the threat level of a location for the rest of the run (see
     :meth:`environment.gamestate.GameState.change_threat`). Ex : ``threat_change(HOSPITAL, 1)``.
@@ -128,6 +365,9 @@ def threat_change(location, amount:int) -> Impact:
     """
     return Impact(lambda state, amount: state.change_threat(location, amount), amount, f"threat of {location.name}")
 
+
+LONGEST_LIST = 8
+"""Number of names shown for an object drawn from a list. A longer list is only told as "random item", "random curse"..."""
 
 def object_change(obj, amount:int) -> Impact:
     """Creates an impact giving or removing an object (item, ally, curse, injury, spell).
@@ -153,7 +393,9 @@ def object_change(obj, amount:int) -> Impact:
     if isinstance(obj, (list, tuple)):
         if not obj or amount < 0:
             raise ValueError("object_change error : a random object needs a list that isn't empty, and can only be gained")
-        pool, name = tuple(obj), "one of " + ", ".join(possible.name for possible in obj)
+        # A long list would fill the screen
+        pool, name = tuple(obj), ("one of " + ", ".join(possible.name for possible in obj) if len(obj) <= LONGEST_LIST
+                                  else f"random {type(obj[0]).__name__.lower()}")
     else:
         pool, name = None, obj.name
 
@@ -162,7 +404,7 @@ def object_change(obj, amount:int) -> Impact:
             for _ in range(amount):
                 gained = copy.deepcopy(state.event_rng.choice(pool) if pool else obj)
                 if pool:
-                    # The scene only told what it could be
+                    # Nothing else tells it, when it doesn't come from a scene (ex : an item used)
                     state.log.append(f"Gets {gained.name}")
                 state.gain(gained)
             return
@@ -174,7 +416,23 @@ def object_change(obj, amount:int) -> Impact:
             raise ValueError(f"The character has {len(same)} \"{obj.name}\", it can't lose {-amount}")
         for owned in same[:-amount]:
             state.character.remove(owned)
-    return Impact(change, amount, name)
+
+    def draw(state):
+        return [object_change(state.event_rng.choice(pool), 1) for _ in range(amount)]
+
+    return Impact(change, amount, name, draw=draw if pool else None)
+
+
+def start_event(events:list) -> Impact:
+    """Creates an impact that launches another event, right after the scene that has it : the choices of its first scene are
+    the next ones. It is for the events that no place gives by itself (ex : those of another world).
+
+    :param events: The possible events, one of them is drawn with ``state.event_rng``
+    :type events: list[:class:`environment.event.Event`]
+
+    :rtype: :class:`Impact`
+    """
+    return Impact(lambda state, amount: state.event_rng.choice(events).start.apply(state))
 
 
 def end_mystery(ending:str) -> Impact:
