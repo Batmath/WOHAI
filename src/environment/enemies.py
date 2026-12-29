@@ -64,6 +64,10 @@ class EnemyAttack:
         Defaults to None.
     :type condition: :data:`environment.types.Condition`, optional
 
+    :param special: Indicates if it is the special attack of the enemy, and not its normal one (see
+        :attr:`Enemy.normal_attack`). The player only knows it is coming if it has a ``telegraph``. Defaults to False.
+    :type special: bool, optional
+
     :raises TypeError: If ``target`` isn't a :class:`environment.types.DamageTarget`
     :raises ValueError: If ``damage`` is negative, or if ``weight`` isn't positive
     """
@@ -75,6 +79,7 @@ class EnemyAttack:
     impacts_condition: Condition|None = None
     weight: float = 1
     condition: Condition|None = None
+    special: bool = False
 
     def __post_init__(self):
         if not isinstance(self.target, DamageTarget):
@@ -254,6 +259,8 @@ class Enemy():
         enemy.actions = list(self.actions)
         enemy.health = self.max_health
         enemy.next_attack = None
+        # The player can ask what it is during the fight
+        enemy.assessed = False
         return enemy
 
     def __str__(self):
@@ -278,6 +285,15 @@ class Enemy():
             lines.append(f"  - {attack.name} : {', '.join(effects) or 'nothing'}"
                          + (" [NEXT]" if attack is self.next_attack else ""))
         return "\n".join(lines)
+
+    @property
+    def normal_attack(self) -> EnemyAttack|None:
+        """The normal attack of the enemy : its damage and what it lowers are shown to the player during the whole fight, unlike
+        those of its special attack. The first one if there are several, None if it has none.
+
+        :rtype: :class:`EnemyAttack` | None
+        """
+        return next((attack for attack in self.attacks if not attack.special), None)
 
     @property
     def is_defeated(self) -> bool:
