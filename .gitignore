@@ -18,3 +18,5 @@ wiki/
 src/gamedata/
 tests/test_gamedata/
 src/check_game.py
+# Logs and figures of the training
+logs/
