@@ -80,6 +80,14 @@ class Item(Usable):
     :param description: What the item does, in words, for the player. Defaults to an empty string.
     :type description: str, optional
 
+    :param worn_impacts: Changes applied when the item is equipped, and undone when it isn't anymore (ex : a mask lowering the Doom).
+        Unlike the passives, they change the value itself : they are for the stats that have no bonus, such as Doom. Their amount
+        has to be constant. Defaults to a new empty list.
+    :type worn_impacts: list[:class:`environment.modifiers.Impact`], optional
+
+    :param unequip_effect: Effect applied when the item isn't equipped anymore, whatever the reason (ex : a curse). Defaults to None.
+    :type unequip_effect: :data:`environment.types.Effect`, optional
+
     :raises ValueError: If ``sell_price`` is less than 0
     """
 
@@ -89,7 +97,7 @@ class Item(Usable):
                  usable_combat:bool = False, slot:str|None = None, discardable:bool = True,
                  passives:list[Passive]|None = None, passive_scope:PassiveScope = PassiveScope.EQUIPPED, tags:set[str]|None = None,
                  consume_chance:float = 0, consume_effect:Effect|None = None,
-                 description:str = ""):
+                 description:str = "", worn_impacts:list["Impact"]|None = None, unequip_effect:Effect|None = None):
 
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, use_condition=use_condition, use_effect=use_effect,
@@ -103,6 +111,16 @@ class Item(Usable):
         self.usable_combat = usable_combat
         self.slot = slot
         self.passive_scope = passive_scope
+        self.worn_impacts = worn_impacts if worn_impacts is not None else []
+        self.unequip_effect = unequip_effect
+
+    def details(self) -> str:
+        """Returns what the item does, for the player (see :meth:`environment.status.Status.details`), with its ``worn_impacts``.
+
+        :rtype: str
+        """
+        worn = [f"{impact.describe()} while equipped" for impact in self.worn_impacts]
+        return ", ".join(([super().details()] if super().details() else []) + worn)
 
     @property
     def is_equippable(self):

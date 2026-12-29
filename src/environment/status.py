@@ -22,6 +22,7 @@ which both take the game state as their only argument.
 """
 from dataclasses import dataclass
 
+from environment.modifiers import Changes, add_changes
 from environment.passives import Passive
 from environment.types import Condition, Effect, Trigger
 
@@ -181,7 +182,7 @@ class Status(Triggerable):
         :return: Ex : ``-10% max STA, until the end of the mystery``
         :rtype: str
         """
-        details = ([self.description] if self.description else []) + [passive.describe() for passive in self.passives]
+        details = ([self.description] if self.description else []) + [passive.describe() for passive in self.passives if passive.describe()]
         if self.until_mystery_end:
             details.append("until the end of the mystery")
         return ", ".join(details)
@@ -232,6 +233,24 @@ class Usable(Status):
             raise ValueError(f"Usable error : consume_chance must be between 0 and 1, not {consume_chance}")
         self.consume_chance = consume_chance
         self.consume_effect = consume_effect
+
+    def expected_changes(self, state) -> dict[str, float]:
+        """Returns what using it is expected to change, without using it. Ex : ``{"STA": 3}``. If an amount is drawn, it is the
+        mean of the possible ones.
+
+        If ``use_effect`` is an ordinary function, it isn't read : only the effects made of impacts are (see
+        :class:`environment.modifiers.Changes`). What the other statuses add when it is used is counted too (see
+        :meth:`environment.gamestate.GameState.expected_on_use`).
+
+        :param state: The current game state
+        :type state: :class:`environment.gamestate.GameState`
+
+        :rtype: dict[str, float]
+        """
+        changes = self.use_effect.expected(state) if isinstance(self.use_effect, Changes) else {}
+        if self.use_effect is not None:
+            add_changes(changes, state.expected_on_use(self))
+        return changes
 
 if __name__ == '__main__':
     print("a")

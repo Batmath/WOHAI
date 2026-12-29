@@ -15,7 +15,7 @@ from environment.moves import current_screen, possible_moves
 from environment.mystery import Mystery, MysteryStep
 from environment.passives import StatBonus
 from environment.status import Status
-from environment.types import BLACK_MARKET, ActionCategory, EnemyType, StatName, Stats, Timeline
+from environment.types import BLACK_MARKET, SHOWS_CHECKS, ActionCategory, EnemyType, StatName, Stats, Timeline
 
 STA, REA, DOOM = StatName.STA, StatName.REA, StatName.DOOM
 
@@ -73,162 +73,165 @@ def started(**character):
     return play(small_game(**character), "Confirm the city planning", "Start The well")
 
 
-# --- Each screen ---
+class TestScreens:
+    """The moves of each screen."""
 
-def test_a_run_starts_with_the_city_planning_then_home():
-    state = small_game()
-    assert current_screen(state) == "city planning"
-    assert texts(state) == ["Confirm the city planning", "Disable Shop", "Disable Healer"]         # two are already active
-    play(state, "Disable Shop")
-    assert texts(state) == ["Confirm the city planning", "Disable Healer", "Enable Shop", "Enable Library", "Enable Park"]
-    play(state, "Enable Library", "Confirm the city planning")
-    assert current_screen(state) == "town" and texts(state) == ["Start The well", "Start The manor"]         # no resting
+    def test_a_run_starts_with_the_city_planning_then_home(self):
+        state = small_game()
+        assert current_screen(state) == "city planning"
+        assert texts(state) == ["Confirm the city planning", "Disable Shop", "Disable Healer"]         # two are already active
+        play(state, "Disable Shop")
+        assert texts(state) == ["Confirm the city planning", "Disable Healer", "Enable Shop", "Enable Library", "Enable Park"]
+        play(state, "Enable Library", "Confirm the city planning")
+        assert current_screen(state) == "town" and texts(state) == ["Start The well", "Start The manor"]         # no resting
 
-def test_town_during_a_mystery():
-    state = started()
-    around = ["Go to House", "Investigate Town", "Go to Shop", "Go to Healer", "Investigate Forest", "Investigate Manor"]
-    assert state.location is None and texts(state) == around                   # the home between two mysteries is closed
-    play(state, "Go to House")
-    assert current_screen(state) == "place" and texts(state) == ["Leave House", "Rest"]
-    play(state, "Rest", "Leave House")
-    assert texts(state) == around
+    def test_town_during_a_mystery(self):
+        state = started()
+        around = ["Go to House", "Investigate Town", "Go to Shop", "Go to Healer", "Investigate Forest", "Investigate Manor"]
+        assert state.location is None and texts(state) == around                   # the home between two mysteries is closed
+        play(state, "Go to House")
+        assert current_screen(state) == "place" and texts(state) == ["Leave House", "Rest"]
+        play(state, "Rest", "Leave House")
+        assert texts(state) == around
 
-def test_character_shut_in_the_manor():
-    state = play(small_game(), "Confirm the city planning", "Start The manor", "Investigate Town")
-    rooms = {"Investigate Room 0", "Investigate Room 1", "Investigate Room 2", "Investigate Room 3"}
-    assert set(texts(state)) == rooms
-    end = state.mystery.target.name
-    other = next(room for room in sorted(rooms) if end not in room)
-    state.event_rng = random.Random(3)
-    play(state, other)
-    while current_screen(state) != "town":
-        (state.escape_battle() if state.battle else possible_moves(state)[-1].play(state))
-    assert other not in texts(state)                                                               # visited once
+    def test_character_shut_in_the_manor(self):
+        state = play(small_game(), "Confirm the city planning", "Start The manor", "Investigate Town")
+        rooms = {"Investigate Room 0", "Investigate Room 1", "Investigate Room 2", "Investigate Room 3"}
+        assert set(texts(state)) == rooms
+        end = state.mystery.target.name
+        other = next(room for room in sorted(rooms) if end not in room)
+        state.event_rng = random.Random(3)
+        play(state, other)
+        while current_screen(state) != "town":
+            (state.escape_battle() if state.battle else possible_moves(state)[-1].play(state))
+        assert other not in texts(state)                                                               # visited once
 
-def test_event_only_offers_unlocked_choices():
-    state = small_game()
-    state.scene = Scene("?", choices=[Choice("A", Scene("a")), Choice("B", Scene("b"), condition=lambda s: False)])
-    assert current_screen(state) == "event" and texts(state) == ["A"]
-    state.scene = Scene("?", choices=[Choice("B", Scene("b"), condition=lambda s: False)])
-    assert texts(state) == ["Go on"]
-    play(state, "Go on")
-    assert current_screen(state) == "city planning"
+    def test_event_only_offers_unlocked_choices(self):
+        state = small_game()
+        state.scene = Scene("?", choices=[Choice("A", Scene("a")), Choice("B", Scene("b"), condition=lambda s: False)])
+        assert current_screen(state) == "event" and texts(state) == ["A"]
+        state.scene = Scene("?", choices=[Choice("B", Scene("b"), condition=lambda s: False)])
+        assert texts(state) == ["Go on"]
+        play(state, "Go on")
+        assert current_screen(state) == "city planning"
 
-def test_place_for_a_single_action():
-    state = started()
-    state.locations[0].single_action = True
-    play(state, "Go to House")
-    assert texts(state) == ["Rest"]                                  # can't leave without doing something
-    play(state, "Rest")
-    assert state.location is None and current_screen(state) == "town"
-    state.locations[0].actions = []
-    play(state, "Go to House")
-    assert texts(state) == ["Leave House"]                           # unless there is nothing to do
+    def test_place_for_a_single_action(self):
+        state = started()
+        state.locations[0].single_action = True
+        play(state, "Go to House")
+        assert texts(state) == ["Rest"]                                  # can't leave without doing something
+        play(state, "Rest")
+        assert state.location is None and current_screen(state) == "town"
+        state.locations[0].actions = []
+        play(state, "Go to House")
+        assert texts(state) == ["Leave House"]                           # unless there is nothing to do
 
-def test_choice_telling_its_outcome():
-    state = started()
-    state.scene = Scene("?", choices=[Choice("Hot", Scene("a", [stat_change(2, STA)]), tells_outcome=True), Choice("Cold", Scene("b", [stat_change(2, STA)]))])
-    assert [m.text for m in possible_moves(state)] == ["Hot (+2 STA)", "Cold"]
+    def test_choice_telling_its_outcome(self):
+        state = started()
+        state.scene = Scene("?", choices=[Choice("Hot", Scene("a", [stat_change(2, STA)]), tells_outcome=True), Choice("Cold", Scene("b", [stat_change(2, STA)]))])
+        assert [m.text for m in possible_moves(state)] == ["Hot (+2 STA)", "Cold"]
 
-def test_shop():
-    state = play(started(funds=1), "Go to Shop")
-    moves = texts(state)
-    assert current_screen(state) == "place" and moves[0] == "Leave Shop" and "Other items" in moves
-    assert "Buy a discount item" in moves and all("(1 FND)" in m for m in moves if m.startswith("Buy ") and "discount" not in m)
-    play(state, "Buy a discount item")
-    assert not any(m.startswith("Buy") for m in texts(state)) and "Use Drink" in texts(state)
-    play(state, "Leave Shop")
-    assert state.location.name == "Town" and current_screen(state) == "town"
+    def test_shop(self):
+        state = play(started(funds=1), "Go to Shop")
+        moves = texts(state)
+        assert current_screen(state) == "place" and moves[0] == "Leave Shop" and "Other items" in moves
+        assert "Buy a discount item" in moves and all("(1 FND)" in m for m in moves if m.startswith("Buy ") and "discount" not in m)
+        play(state, "Buy a discount item")
+        assert not any(m.startswith("Buy") for m in texts(state)) and "Use Drink" in texts(state)
+        play(state, "Leave Shop")
+        assert state.location.name == "Town" and current_screen(state) == "town"
 
-def test_hidden_item_never_in_the_moves_without_the_card():
-    for seed in range(30):
-        without = play(small_game(seed, funds=9), "Confirm the city planning", "Start The well", "Go to Shop")
-        hidden = without.shop_offer[-1][0].name
-        assert not any(m.startswith(f"Buy {hidden} ") for m in texts(without))
-        without.gain(Perk("Card", tags={BLACK_MARKET}))
-        assert any(m.startswith(f"Buy {hidden} ") for m in texts(without))
+    def test_hidden_item_never_in_the_moves_without_the_card(self):
+        for seed in range(30):
+            without = play(small_game(seed, funds=9), "Confirm the city planning", "Start The well", "Go to Shop")
+            hidden = without.shop_offer[-1][0].name
+            assert not any(m.startswith(f"Buy {hidden} ") for m in texts(without))
+            without.gain(Perk("Card", tags={BLACK_MARKET}))
+            assert any(m.startswith(f"Buy {hidden} ") for m in texts(without))
 
-def test_battle():
-    state = started(inventory=[Item("Brick", throw_damage=1), Item("Hat", slot="B")])
-    state.start_battle([Enemy("Rat", 9, 0, EnemyType.MONSTER), Enemy("Rat", 9, 0, EnemyType.MONSTER)])
-    assert current_screen(state) == "battle"
-    assert texts(state) == ["Play the turn", "Queue Punch (60)", "Queue Run (100)", "Queue Clap (40)", "Queue Bow (40)",
-                            "Target Rat (2)", "Throw Brick (1)"]
-    play(state, "Queue Punch (60)", "Queue Run (100)")
-    assert "Queue Punch (60)" not in texts(state) and "Queue Clap (40)" in texts(state)             # 40 left
-    play(state, "Take back Run", "Target Rat (2)", "Throw Brick (1)", "Play the turn")
-    assert state.battle.enemies[0].health == 9 and state.battle.enemies[1].health < 9 and state.battle.turn == 2
+    def test_battle(self):
+        state = started(inventory=[Item("Brick", throw_damage=1), Item("Hat", slot="B")])
+        state.start_battle([Enemy("Rat", 9, 0, EnemyType.MONSTER), Enemy("Rat", 9, 0, EnemyType.MONSTER)])
+        assert current_screen(state) == "battle"
+        assert texts(state) == ["Play the turn", "Queue Punch (60)", "Queue Run (100)", "Queue Clap (40)", "Queue Bow (40)",
+                                "Target Rat (2)", "Throw Brick (1)"]
+        play(state, "Queue Punch (60)", "Queue Run (100)")
+        assert "Queue Punch (60)" not in texts(state) and "Queue Clap (40)" in texts(state)             # 40 left
+        play(state, "Take back Run", "Target Rat (2)", "Throw Brick (1)", "Play the turn")
+        assert state.battle.enemies[0].health == 9 and state.battle.enemies[1].health < 9 and state.battle.turn == 2
 
-def test_level_up():
-    state = started(exp=99)
-    assert "Level up" not in texts(state)
-    state.change_exp(1)
-    play(state, "Level up")
-    assert current_screen(state) == "level up" and len(texts(state)) == 3 * 8 + 1
-    play(state, "Other perks (+4 DOOM)")
-    play(state, next(t for t in texts(state) if t.endswith("+4 STA")))
-    assert state.character.level == 2 and len(state.character.perks) == 1 and current_screen(state) == "town"
+    def test_level_up(self):
+        state = started(exp=99)
+        assert "Level up" not in texts(state)
+        state.change_exp(1)
+        play(state, "Level up")
+        assert current_screen(state) == "level up" and len(texts(state)) == 3 * 8 + 1
+        play(state, "Other perks (+4 DOOM)")
+        play(state, next(t for t in texts(state) if t.endswith("+4 STA")))
+        assert state.character.level == 2 and len(state.character.perks) == 1 and current_screen(state) == "town"
 
-def test_items_storage_spells_and_allies():
-    spell, ally = Spell("Light", use_effect=lambda s: None), Ally("Dog")
-    state = play(small_game(inventory=[Item("Hat", slot="B", sell_price=2)], storage=[Item("Box", discardable=False)],
-                            spells=[spell], allies=[ally]), "Confirm the city planning")
-    moves = texts(state)[2:]
-    assert moves == ["Store Hat", "Take Box", "Cast Light", "Equip Hat", "Sell Hat (+2 FND)", "Discard Hat", "Discard Light", "Discard Dog"]
-    play(state, "Equip Hat", "Take Box")
-    assert "Discard Box" not in texts(state) and [i.name for i in state.character.inventory] == ["Box"]
+    def test_items_storage_spells_and_allies(self):
+        spell, ally = Spell("Light", use_effect=lambda s: None), Ally("Dog")
+        state = play(small_game(inventory=[Item("Hat", slot="B", sell_price=2)], storage=[Item("Box", discardable=False)],
+                                spells=[spell], allies=[ally]), "Confirm the city planning")
+        moves = texts(state)[2:]
+        assert moves == ["Store Hat", "Take Box", "Cast Light", "Equip Hat", "Sell Hat (+2 FND)", "Discard Hat", "Discard Light", "Discard Dog"]
+        play(state, "Equip Hat", "Take Box")
+        assert "Discard Box" not in texts(state) and [i.name for i in state.character.inventory] == ["Box"]
 
-def test_storage_only_where_it_can_be_reached():
-    assert not any(text.startswith("Store") for text in texts(started(inventory=[Item("Hat")])))
+    def test_storage_only_where_it_can_be_reached(self):
+        assert not any(text.startswith("Store") for text in texts(started(inventory=[Item("Hat")])))
 
-def test_menus_group_the_moves():
-    state = started(inventory=[Item("Hat", slot="B")], allies=[Ally("Dog")])
-    menus = {re.sub(r" \(\+[123] DOOM\)", "", m.text): m.menu for m in possible_moves(state)}
-    assert menus["Investigate Town"] == menus["Go to Shop"] == ("Town",) and menus["Go to House"] == ("House",) and menus["Investigate Forest"] == ("Forest",)
-    assert menus["Equip Hat"] == menus["Discard Hat"] == ("Items", "Hat") and menus["Discard Dog"] == ("Allies", "Dog")
+    def test_menus_group_the_moves(self):
+        state = started(inventory=[Item("Hat", slot="B")], allies=[Ally("Dog")])
+        menus = {re.sub(r" \(\+[123] DOOM\)", "", m.text): m.menu for m in possible_moves(state)}
+        assert menus["Investigate Town"] == menus["Go to Shop"] == ("Town",) and menus["Go to House"] == ("House",) and menus["Investigate Forest"] == ("Forest",)
+        assert menus["Equip Hat"] == menus["Discard Hat"] == ("Items", "Hat") and menus["Discard Dog"] == ("Allies", "Dog")
 
-def test_identical_items_give_one_move():
-    state = started(inventory=[Item("Hat"), Item("Hat")])
-    assert texts(state).count("Discard Hat") == 1
+    def test_identical_items_give_one_move(self):
+        state = started(inventory=[Item("Hat"), Item("Hat")])
+        assert texts(state).count("Discard Hat") == 1
 
-def test_moving_an_item_below_zero_stamina_kills():
-    state = play(small_game(inventory=[Item("Hat")]), "Confirm the city planning")
-    state.change_stat(STA, -13)
-    assert not state.is_over
-    play(state, "Store Hat")
-    assert state.end_reason == "death" and possible_moves(state) == [] and current_screen(state) is None
+    def test_moving_an_item_below_zero_stamina_kills(self):
+        state = play(small_game(inventory=[Item("Hat")]), "Confirm the city planning")
+        state.change_stat(STA, -13)
+        assert not state.is_over
+        play(state, "Store Hat")
+        assert state.end_reason == "death" and possible_moves(state) == [] and current_screen(state) is None
 
-def test_moves_tell_the_stat_checked_and_the_cost():
-    state = started()
-    assert [m.text for m in possible_moves(state)][1:3] == ["Investigate Town (+1 DOOM)", "Go to Shop (+2 DOOM)"]
-    state.scene = Scene("?", choices=[CheckedChoice("Force", StatName.STR, Scene("a"), Scene("b"), cost=[stat_change(-1, STA)])])
-    assert [m.text for m in possible_moves(state)] == ["Force [STR] (-1 STA)"]
+    def test_moves_tell_the_stat_checked_and_the_cost(self):
+        state = started()
+        assert [m.text for m in possible_moves(state)][1:3] == ["Investigate Town (+1 DOOM)", "Go to Shop (+2 DOOM)"]
+        state.scene = Scene("?", choices=[CheckedChoice("Force", StatName.STR, Scene("a"), Scene("b"), cost=[stat_change(-1, STA)])])
+        assert [m.text for m in possible_moves(state)] == ["Force (-1 STA)"]
+        # Something has to tell which stat is checked
+        state.gain(Perk("Premonition", tags={SHOWS_CHECKS}))
+        assert [m.text for m in possible_moves(state)] == ["Force [STR] (-1 STA)"]
 
-def test_final_mystery_comes_last_then_the_run_is_won():
-    state = play(small_game(), "Confirm the city planning")
-    for name in ("The well", "The manor"):
-        assert "Start The tower" not in texts(state)
-        state.set_mystery(next(m for m in state.mysteries if m.name == name))
+    def test_final_mystery_comes_last_then_the_run_is_won(self):
+        state = play(small_game(), "Confirm the city planning")
+        for name in ("The well", "The manor"):
+            assert "Start The tower" not in texts(state)
+            state.set_mystery(next(m for m in state.mysteries if m.name == name))
+            state.finish_mystery("A")
+            assert state.location is state.home and not state.is_over
+        assert texts(state)[0] == "Start The tower"
+        play(state, "Start The tower", "Investigate Forest", "Burn")
+        assert state.end_reason == "victory"
+
+    def test_mysteries_can_be_drawn_again_only_before_the_first_one(self):
+        pool = [Mystery(f"Case {i}", {Timeline.A: [MysteryStep([Location(name="x")], [Event(i, "e", Scene("s", [end_mystery("A")]))])]}) for i in range(8)]
+        state = GameState(Character(Stats(STA=9, REA=9)), seed=4, mysteries=pool, number_of_mysteries=3)
+        state.close_city_planning()
+        first = [m.name for m in state.mysteries]
+        assert len(first) == 3 and "Other mysteries" in texts(state)
+        seen = set(first)
+        for _ in range(10):
+            play(state, "Other mysteries")
+            seen.update(m.name for m in state.mysteries)
+            assert len(state.mysteries) == 3
+        assert len(seen) > 5 and state.character.current_stats.DOOM == 0
+        play(state, texts(state)[0])
+        assert not state.can_reroll_mysteries()
         state.finish_mystery("A")
-        assert state.location is state.home and not state.is_over
-    assert texts(state)[0] == "Start The tower"
-    play(state, "Start The tower", "Investigate Forest", "Burn")
-    assert state.end_reason == "victory"
-
-
-def test_mysteries_can_be_drawn_again_only_before_the_first_one():
-    pool = [Mystery(f"Case {i}", {Timeline.A: [MysteryStep([Location(name="x")], [Event(i, "e", Scene("s", [end_mystery("A")]))])]}) for i in range(8)]
-    state = GameState(Character(Stats(STA=9, REA=9)), seed=4, mysteries=pool, number_of_mysteries=3)
-    state.close_city_planning()
-    first = [m.name for m in state.mysteries]
-    assert len(first) == 3 and "Other mysteries" in texts(state)
-    seen = set(first)
-    for _ in range(10):
-        play(state, "Other mysteries")
-        seen.update(m.name for m in state.mysteries)
-        assert len(state.mysteries) == 3
-    assert len(seen) > 5 and state.character.current_stats.DOOM == 0
-    play(state, texts(state)[0])
-    assert not state.can_reroll_mysteries()
-    state.finish_mystery("A")
-    assert "Other mysteries" not in texts(state)
+        assert "Other mysteries" not in texts(state)

@@ -45,7 +45,7 @@ Ex : ::
 """
 import random
 
-from environment.modifiers import Impact, stat_change
+from environment.modifiers import Impact, draw_impacts, stat_change, with_changes
 from environment.status import ConditionsUnmet
 from environment.types import Condition, StatName
 
@@ -117,15 +117,15 @@ class Scene:
 
     def apply(self, state) -> None:
         """Applies every impact of the scene to the game state, in order, and writes the scene in the log of the run
-        (ex : ``"You rest. (+3 STA, +3 REA)"``).
+        (ex : ``"You rest. (+3 STA, +3 REA)"``). What is random is drawn first, so that the log tells what really happened.
 
         :param state: The current game state, which contains the character
         :type state: :class:`environment.gamestate.GameState`
         """
-        changes = ", ".join(impact.describe() for impact in self.impacts if impact.describe())
-        state.log.append(f"{self.text} ({changes})" if changes else self.text)
+        impacts = draw_impacts(self.impacts, state)
+        state.log.append(with_changes(self.text, impacts))
         state.scene = self
-        for impact in self.impacts:
+        for impact in impacts:
             impact.apply(state)
 
     def get_choice(self, i, state = None):
@@ -362,15 +362,20 @@ class ConditionalChoice(Choice):
 
     :param failure: Scene reached otherwise.
     :type failure: :class:`Scene`
+
+    :param tells_outcome: Indicates if the player sees before choosing what happens in both cases, the impacts that the two scenes
+        share (ex : resting always gives Stamina). Defaults to False.
+    :type tells_outcome: bool, optional
     """
 
     def __init__(self, text:str, check:Condition, success:Scene, failure:Scene,
-                 cost:list[Impact]|None = None, condition:Condition|None = None):
+                 cost:list[Impact]|None = None, condition:Condition|None = None, tells_outcome:bool = False):
         # Choice.__init__ isn't called : it would store an ``outcome``, which this choice doesn't have.
         self.text = text
         self.check = check
         self.success = success
         self.failure = failure
+        self.tells_outcome = tells_outcome
         self.cost = cost if cost is not None else []
         self.condition = condition
 
@@ -426,12 +431,17 @@ class CheckedChoice(ConditionalChoice):
 
     :param skill_check: Stat checked when the choice is picked.
     :type skill_check: :class:`environment.types.StatName`
+
+    :param modifier: Amount added to the roll instead of the modifier of the location (ex : an event that doesn't happen at the
+        location where the character is). None to use the one of the location. Defaults to None.
+    :type modifier: int, optional
     """
 
     def __init__(self, text:str, skill_check:StatName, success:Scene, failure:Scene,
-                 cost:list[Impact]|None = None, condition:Condition|None = None):
+                 cost:list[Impact]|None = None, condition:Condition|None = None, modifier:int|None = None):
         super().__init__(text, None, success, failure, cost, condition)
         self.skill_check = skill_check
+        self.modifier = modifier
 
     def resolve(self, state, rng:random.Random, modifier:int = 0) -> Scene:
         """Rolls the skill check and returns the scene reached : ``success`` if the check succeeds, ``failure``
@@ -450,6 +460,8 @@ class CheckedChoice(ConditionalChoice):
 
         :rtype: :class:`Scene`
         """
+        if self.modifier is not None:
+            modifier = self.modifier
         return self.success if state.event_check(self.skill_check, rng, modifier) else self.failure
 
     def _label(self) -> str:

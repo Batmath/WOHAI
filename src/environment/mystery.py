@@ -58,6 +58,10 @@ class MysteryStep:
         8). None to show them all, in their order. Defaults to None.
     :type draw: int, optional
 
+    :param condition: Condition that has to be met for the target to show the event of the step (ex : not having lost the person
+        followed). Otherwise, it gives its usual events and the route doesn't move on. None if there is none. Defaults to None.
+    :type condition: :data:`environment.types.Condition`, optional
+
     :raises ValueError: If there is no location or no event, or if ``draw`` isn't between 1 and the number of events
     """
     # TODO : The text shown while searching an enclosed location (ex : "This must be the place where the key is!",
@@ -66,6 +70,7 @@ class MysteryStep:
     events: tuple[Event, ...]
     name: str = ""
     draw: int|None = None
+    condition: Condition|None = None
 
     def __post_init__(self):
         object.__setattr__(self, "locations", tuple(self.locations))
@@ -112,13 +117,23 @@ class SideQuest:
     :param rewards: What it gives at the end of the mystery (ex : ``[exp_change(15)]``, an item, both). Defaults to
         nothing.
     :type rewards: list[:class:`environment.modifiers.Impact`], optional
+
+    :param found: What it gives as soon as it is completed, during the mystery (ex : an item needed for one of the endings). Defaults
+        to nothing.
+    :type found: list[:class:`environment.modifiers.Impact`], optional
+
+    :param text: Text shown to the player as soon as it is completed. Defaults to an empty string.
+    :type text: str, optional
     """
     name: str
     condition: Condition
     rewards: tuple[Impact, ...] = ()
+    found: tuple[Impact, ...] = ()
+    text: str = ""
 
     def __post_init__(self):
         object.__setattr__(self, "rewards", tuple(self.rewards))
+        object.__setattr__(self, "found", tuple(self.found))
 
 
 @dataclass(frozen=True)
@@ -146,6 +161,11 @@ class Mystery:
         Defaults to none.
     :type rules: tuple[:class:`environment.status.Rule`, ...], optional
 
+    :param place_events: Events that replace the usual ones of some locations during the mystery, when the location isn't the target of
+        the step (ex : a shed that can be searched once). The first one that can happen is shown (see
+        :meth:`environment.event.Event.can_happen`), a usual event if there is none. Defaults to none.
+    :type place_events: dict[:class:`environment.location.Location`, list[:class:`environment.event.Event`]], optional
+
     :raises ValueError: If a route is empty
     """
     name: str
@@ -153,6 +173,7 @@ class Mystery:
     allowed_locations: tuple[Location, ...]|None = None
     side_quests: tuple[SideQuest, ...] = ()
     rules: tuple[Rule, ...] = ()
+    place_events: dict = field(default_factory=dict, hash=False)
 
     def __post_init__(self):
         if self.allowed_locations is not None:
@@ -199,6 +220,10 @@ class MysteryProgress:
         self._searched:set[Location] = set()
         # Items discarded during the mystery (some side quests ask for it)
         self.items_discarded = 0
+        # Names of the side quests already announced (see GameState.check_side_quests)
+        self.quests_told:set[str] = set()
+        # Locations that can't be investigated anymore during the mystery (see close)
+        self._closed:set[Location] = set()
         # Drawn once for the whole mystery : the location of each step, or the tile of each grid
         self.drawn = [rng.choice(step.candidates) for step in self.route]
         # The events each step shows, in order
@@ -257,12 +282,21 @@ class MysteryProgress:
         step = self.current_step
         if step is None:
             return False
-        if location.single_visit and self.visits(location) > 0:
+        if location in self._closed or (location.single_visit and self.visits(location) > 0):
             return False
         if step.area is not None:
             return any(location is place for place in step.candidates)
         allowed = self.mystery.allowed_locations
         return allowed is None or any(location is place for place in allowed)
+
+    def close(self, location:Location) -> None:
+        """Closes a location until the end of the mystery : it can't be investigated anymore (ex : a side quest telling where not to
+        search).
+
+        :param location: The location to close
+        :type location: :class:`environment.location.Location`
+        """
+        self._closed.add(location)
 
     def visits(self, location:Location) -> int:
         """Returns how many times a location was investigated during the mystery (ex : for a side quest).
@@ -271,15 +305,19 @@ class MysteryProgress:
         """
         return self._visits.get(location, 0)
 
-    def investigate(self, location:Location) -> Event|None:
+    def investigate(self, location:Location, state = None) -> Event|None:
         """Records an investigation, and returns the event of the mystery it shows, if any.
 
         - At the target of the current step, it shows the next event of the step, and the route moves on once all of
           them were shown. The event of the last investigation is the final event.
-        - Anywhere else, it returns None : the location gives one of its usual random events.
+        - Anywhere else, or if the condition of the step isn't met, it returns the event the mystery has for this location (see
+          ``place_events`` in :class:`Mystery`), if any. Otherwise, it returns None : the location gives one of its usual random events.
 
         :param location: The location investigated
         :type location: :class:`environment.location.Location`
+
+        :param state: The current game state, given to the conditions. None if the mystery has none. Defaults to None.
+        :type state: :class:`environment.gamestate.GameState`, optional
 
         :return: The event of the mystery, or None
         :rtype: :class:`environment.event.Event` | None
@@ -292,8 +330,8 @@ class MysteryProgress:
         step = self.current_step
         if any(location is place for place in step.candidates):
             self._searched.add(location)
-        if location is not self.target:
-            return None
+        if location is not self.target or (step.condition is not None and not step.condition(state)):
+            return next((event for event in self.mystery.place_events.get(location, ()) if event.can_happen(state)), None)
         event = self.events[self.step_index][self.step_visits]
         self.step_visits += 1
         if self.step_visits == len(self.events[self.step_index]):

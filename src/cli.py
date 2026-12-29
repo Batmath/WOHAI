@@ -6,7 +6,7 @@ the one chosen.
     python src/cli.py --seed 7              the same run each time
     python src/cli.py --character "medical student" --background savings
     python src/cli.py --god "The Ash Mother"   the Old God of the run
-    python src/cli.py --game sample_game.game   the sample game, even with a local gamedata
+    python src/cli.py --data real           the data to play with : real (the local gamedata) or sample (the sample game)
     python src/cli.py --game my.module      another game : a module with a function new_game(seed)
 
 The game itself (events, enemies, places) isn't here : by default, it is the local module ``gamedata.game`` if there is one,
@@ -24,6 +24,9 @@ from environment.moves import choice_text, current_screen, possible_moves
 from environment.types import StatName
 
 
+DATA = {"real": "gamedata.game", "sample": "sample_game.game"}
+"""The games that can be chosen with ``--data``, and their module."""
+
 CHARACTER_LINE = "See my character (items, spells, perks, injuries, curses)"
 
 
@@ -33,7 +36,7 @@ def stats_line(state) -> str:
     current = character.current_stats
     return (f"STA {current.STA}/{character.max_stat(StatName.STA)}   REA {current.REA}/{character.max_stat(StatName.REA)}   "
             f"DOOM {current.DOOM}%   EXP {character.exp}/{character.level_up_exp}   FUNDS {character.funds}   "
-            f"LEVEL {character.level}")
+            f"LEVEL {character.level}" + (f"   FAITH {character.faith}" if character.faith is not None else ""))
 
 def battle_lines(state) -> list[str]:
     """Returns what the player sees of the battle : the enemies, the attack announced, the queue, and the ritual."""
@@ -43,6 +46,9 @@ def battle_lines(state) -> list[str]:
         marks = [mark for mark, shown in (("your target", enemy is battle.target), ("attacks this turn", enemy is battle.attacker))
                  if shown]
         lines.append(f"  {enemy.name} : {enemy.health}/{enemy.max_health} health, {enemy.power} power ({', '.join(marks) or 'waits'})")
+        if enemy.assessed:
+            weakness = enemy.weakness.value if enemy.weakness is not None else "nothing"
+            lines.append(f"    {', '.join((enemy.enemy_type.value, *enemy.tags))}, weakness : {weakness}, skill : {enemy.skill or '[??]'}")
     if battle.attacker is not None and battle.attacker.next_attack is not None and battle.attacker.next_attack.telegraph:
         lines.append(f"  {battle.attacker.next_attack.telegraph}")
     lines.append(f"  Queue : {', '.join(action.name for action in battle.queue) or 'empty'} "
@@ -80,7 +86,7 @@ def situation_lines(state) -> list[str]:
         perks = dict.fromkeys(perk for perk in state.offered_perks if perk is not None)
         return ["LEVEL UP : choose a perk and a stat"] + [f"  {perk.name} : {described(perk)}" for perk in perks]
     if current_screen(state) == "event":
-        return [f"  [LOCKED] {choice_text(choice)}" for choice in state.scene.choices if not choice.condition_met(state)]
+        return [f"  [LOCKED] {choice_text(choice, state)}" for choice in state.scene.choices if not choice.condition_met(state)]
     return []
 
 def described(status) -> str:
@@ -207,29 +213,36 @@ def main(arguments:list[str]|None = None) -> None:
     parser.add_argument("--seed", type=int, default=None, help="the same seed gives the same run (default : random)")
     parser.add_argument("--character", default=None, help="name of the character (default : the one of the game)")
     parser.add_argument("--background", default=None, help="name of the background (default : none)")
+    parser.add_argument("--difficulty", default=None, help="name of the difficulty (default : the one of the game)")
     parser.add_argument("--god", default=None, help="name of the Old God of the run (default : drawn at random)")
-    parser.add_argument("--game", default=None, help="module with a function new_game(seed) (default : the local gamedata if there is "
-                        "one, otherwise the sample game)")
+    games = parser.add_mutually_exclusive_group()
+    games.add_argument("--data", choices=DATA, default=None, help="data to play with : real (the local gamedata) or sample (default : real "
+                       "if there is a local gamedata, otherwise sample)")
+    games.add_argument("--game", default=None, help="any other module with a function new_game(seed)")
     options = parser.parse_args(arguments)
+    module = options.game or DATA[options.data or ("real" if importlib.util.find_spec("gamedata") else "sample")]
     try:
-        game = importlib.import_module(options.game or ("gamedata.game" if importlib.util.find_spec("gamedata") else "sample_game.game"))
+        game = importlib.import_module(module)
     except ModuleNotFoundError as error:
         parser.error(f"no game found : {error}")
+    if not hasattr(game, "new_game"):
+        parser.error(f"{module} has no function new_game (did you mean --data real, or --game {module}.game ?)")
     seed = options.seed if options.seed is not None else random.randrange(10**6)
     # Only the options given : a game doesn't have to know them
     chosen = {name: value for name, value in (("character", options.character), ("background", options.background),
-                                                     ("god", options.god)) if value}
+                                                     ("difficulty", options.difficulty), ("god", options.god)) if value}
     try:
         state = game.new_game(seed, **chosen)
     except KeyError as error:
         parser.error(f"the game doesn't know {error}")
     except TypeError:
         parser.error(f"this game has no option {', '.join('--' + name for name in chosen)}")
-    print(f"Seed : {seed}")
+    print(f"Data : {next((name for name, path in DATA.items() if path == module), module)}\nSeed : {seed}")
     try:
         play(state)
     except (EOFError, KeyboardInterrupt):
-        print(f"\nRun left. To play it again : python src/cli.py --seed {seed}" + "".join(f' --{name} "{value}"' for name, value in chosen.items()))
+        print(f"\nRun left. To play it again : python src/cli.py --seed {seed}" + "".join(
+            f' --{name} "{value}"' for name, value in (*chosen.items(), ("data", options.data), ("game", options.game)) if value))
 
 if __name__ == "__main__":
     main()

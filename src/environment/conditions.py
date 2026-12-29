@@ -1,8 +1,9 @@
 from typing import TYPE_CHECKING
 
+from environment.modifiers import add_changes
 from environment.passives import Passive
 from environment.status import Rule, Status, Usable
-from environment.types import Condition, Effect
+from environment.types import Condition, Effect, StatName
 
 if TYPE_CHECKING:
     # Only read by type checkers : environment.modifiers already imports this module
@@ -167,6 +168,17 @@ class Spell(Usable):
                          description=description)
         self.reason_cost = reason_cost
 
+    def expected_changes(self, state) -> dict[str, float]:
+        """Returns what casting the spell is expected to change (see :meth:`environment.status.Usable.expected_changes`), with its
+        Reason cost.
+
+        :rtype: dict[str, float]
+        """
+        changes = super().expected_changes(state)
+        if self.reason_cost:
+            add_changes(changes, state.expected_stat_change(StatName.REA, -self.reason_cost, "spell"))
+        return changes
+
 class Ally(Usable):
     """
     An ally of the character. It is a :class:`environment.status.Usable` : it can be used in combat or
@@ -186,6 +198,10 @@ class Ally(Usable):
 
     :param discard_effect: Effect applied when the ally leaves. Defaults to None.
     :type discard_effect: :data:`environment.types.Effect`, optional
+
+    :param kill_effect: Effect applied when the ally dies, instead of ``discard_effect`` (ex : an ally taking back the Stamina
+        they gave). None if nothing happens. Defaults to None.
+    :type kill_effect: :data:`environment.types.Effect`, optional
 
     :param use_condition: Condition that has to be met for the ally to be used. Defaults to None.
     :type use_condition: :data:`environment.types.Condition`, optional
@@ -214,12 +230,13 @@ class Ally(Usable):
                  discard_effect:Effect|None = None, use_condition:Condition|None = None, use_effect:Effect|None = None,
                  discardable:bool = True, passives:list[Passive]|None = None, tags:set[str]|None = None,
                  consume_chance:float = 0, consume_effect:Effect|None = None,
-                 description:str = ""):
+                 description:str = "", kill_effect:Effect|None = None):
         super().__init__(name, rules=rules, discard_condition=discard_condition, discard_effect=discard_effect,
                          discardable=discardable, use_condition=use_condition, use_effect=use_effect,
                          passives=passives, tags=tags, consume_chance=consume_chance,
                          consume_effect=consume_effect,
                          description=description)
+        self.kill_effect = kill_effect
 
 class Perk(Status):
     """
@@ -240,7 +257,7 @@ class Perk(Status):
 
     :param specific_character: ID of the character the perk is exclusive to. None if the perk is generic.
         Defaults to None.
-    :type specific_character: int, optional
+    :type specific_character: int | str, optional
 
     :param instant: Indicates if the perk only applies its ``gain_impacts``, without being stored. Defaults to False.
     :type instant: bool, optional
@@ -255,7 +272,7 @@ class Perk(Status):
     """
     def __init__(self, name:str, rules:list[Rule]|None = None, discard_condition:Condition|None = None,
                  discard_effect:Effect|None = None, discardable:bool = False, passives:list[Passive]|None = None,
-                 specific_character:int|None = None, instant:bool = False, gain_impacts:list["Impact"]|None = None, tags:set[str]|None = None,
+                 specific_character:int|str|None = None, instant:bool = False, gain_impacts:list["Impact"]|None = None, tags:set[str]|None = None,
                  description:str = ""):
         if instant and (passives or rules):
             raise ValueError(f"Perk error : \"{name}\" is instant, so it can't have passives or rules")

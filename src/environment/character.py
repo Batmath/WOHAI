@@ -3,7 +3,7 @@
 from environment.conditions import Ally, Background, Curse, Injury, Perk, Spell
 from environment.items import Item
 from environment.passives import InventoryBonus, MaxStatBonus, MaxStatOverride, MaxStatPercentBonus, Passive, StatBonus
-from environment.status import Status
+from environment.status import Status, Usable
 from environment.types import STATS_WITH_MAXIMUM, Gender, PassiveScope, StatName, Stats, Trigger
 
 BASE_LEVEL_UP_EXP = 100
@@ -96,7 +96,7 @@ class Character():
 
     :param id: Identifier of the character, to which events and perks can be specific. None if it has none.
         Defaults to None.
-    :type id: int, optional
+    :type id: int | str, optional
 
     :raises ItemError: If ``slots`` has a key that isn't one of :data:`SLOTS`, or an item put in a slot it doesn't go in
     :param exp: Experience of the character. It is spent to level up (see :meth:`can_level_up`) and in some events.
@@ -125,15 +125,21 @@ class Character():
         Defaults to None.
     :type gender: :class:`environment.types.Gender`, optional
 
+    :param faith: Faith of the character, a number that can be negative. What it does is written in the statuses of the
+        character, whose conditions can read it. None for a character that doesn't have this stat. Defaults to None.
+    :type faith: int, optional
+
     :raises ValueError: If ``bullets``, ``cigarettes``, ``exp`` or ``funds`` is negative, or if ``level`` or
         ``level_up_exp`` isn't positive
     """
 
     def __init__(self,stats:Stats, bullets:int=0, cigarettes:int=0, allies:list = None, curses:list = None,
                 injuries:list = None, perks:list = None, slots:dict = None, spells:list = None, storage:list = None, inventory:list = None,
-                id:int|None = None, exp:int = 0, funds:int = 0, level:int = 1, level_up_exp:int = BASE_LEVEL_UP_EXP,
-                gender:Gender|None = None, background:Background|None = None, effects:list = None) -> None:
+                id:int|str|None = None, exp:int = 0, funds:int = 0, level:int = 1, level_up_exp:int = BASE_LEVEL_UP_EXP,
+                gender:Gender|None = None, background:Background|None = None, effects:list = None,
+                faith:int|None = None) -> None:
         self.id = id
+        self._faith = faith
         self.current_stats = Stats(**vars(stats))
         self.brut_stats = Stats(**vars(stats))
         self.slots = {slot: None for slot in SLOTS}
@@ -144,6 +150,7 @@ class Character():
                 raise ItemError(f"\"{item.name}\" goes in the slot \"{item.slot}\", not in \"{slot}\"")
             self.slots[slot] = item
         self.bullets = bullets
+        self._exp = self.total_exp_gained = 0
         self.exp = exp
         self.funds = funds
         if level <= 0 or level_up_exp <= 0:
@@ -200,6 +207,8 @@ class Character():
         """Experience of the character, used as a currency : spent to level up and in some events. Every new value is
         checked before being stored.
 
+        Every change is also counted in ``total_exp_gained``, gain or loss, except what a level costs (see :meth:`level_up`).
+
         :raises ValueError: If the new experience is negative
         :rtype: int
         """
@@ -209,6 +218,7 @@ class Character():
     def exp(self, n:int) -> None:
         if n < 0:
             raise ValueError(f"Character error : the experience can't be negative, not {n}")
+        self.total_exp_gained += n - self._exp
         self._exp = n
 
     @property
@@ -226,6 +236,20 @@ class Character():
             raise ValueError(f"Character error : the funds can't be negative, not {n}")
         self._funds = n
 
+    @property
+    def faith(self) -> int|None:
+        """Faith of the character, None if it doesn't have this stat. The bonuses that depend on it are read again each time
+        it changes.
+
+        :rtype: int | None
+        """
+        return self._faith
+
+    @faith.setter
+    def faith(self, n:int|None) -> None:
+        self._faith = n
+        self._on_change()
+
     def can_level_up(self) -> bool:
         """Checks if the character has enough experience to level up, so that the option can be offered to the player
         (leveling up is never forced, and can be done later).
@@ -233,6 +257,17 @@ class Character():
         :rtype: bool
         """
         return self.exp >= self.level_up_exp
+
+    def level_up(self) -> None:
+        """Spends the experience of a level and gains this level. ``total_exp_gained`` doesn't change : the experience is spent, not
+        lost.
+
+        :raises ValueError: If the character doesn't have enough experience
+        """
+        if not self.can_level_up():
+            raise ValueError(f"Character error : a level needs {self.level_up_exp} experience, not {self.exp}")
+        self._exp -= self.level_up_exp
+        self.level += 1
 
     def is_empty_slot(self, slot):
         """Checks if a specific slot of the character is empty.
@@ -291,6 +326,8 @@ class Character():
         self._reacting = {}
         for status in active:
             for passive in status.passives:
+                if isinstance(passive, (StatBonus, MaxStatBonus)) and not passive.counts(self):
+                    continue
                 if isinstance(passive, StatBonus):
                     self._stat_bonus[passive.stat] = self._stat_bonus.get(passive.stat, 0) + passive.amount
                 elif isinstance(passive, MaxStatBonus):
@@ -363,8 +400,8 @@ class Character():
         :raises TypeError: If the object isn't one of these kinds of status
         """
         for kind, name in STATUS_LISTS.items():
-            # A plain Status is an effect, but a background or any other subclass isn't
-            if type(obj) is Status if kind is Status else isinstance(obj, kind):
+            # A plain Status is an effect (Usable if the player can use it), but a background or any other subclass isn't
+            if type(obj) in (Status, Usable) if kind is Status else isinstance(obj, kind):
                 return getattr(self, name)
         raise TypeError(f"Character error : a {type(obj).__name__} can't be added to or removed from a character")
 

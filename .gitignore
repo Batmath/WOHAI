@@ -13,7 +13,10 @@ docs/source/check_game.rst
 .coverage
 junit
 coverage.xml
+wiki/
 # Content of the game : never published
 src/gamedata/
 tests/test_gamedata/
 src/check_game.py
+# Logs and figures of the training
+logs/
