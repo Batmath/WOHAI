@@ -11,7 +11,7 @@ with the classes of the engine. **No content of the original game is or will be 
 
 [World of Horror](https://store.steampowered.com/app/913740/WORLD_OF_HORROR/) is a horror RPG roguelite inspired by the work of [Junji Ito](https://myanimelist.net/people/2410/Junji_Ito) and [H.P. Lovecraft](https://en.wikipedia.org/wiki/H._P._Lovecraft), developed by [panstasz](https://x.com/panstasz). You play a student in the city of Shiokawa, exploring and fighting against entities and gods trying to take over the city (and the world). **I urge you to buy and play the game: it's a great experience.**
 
-<p align="center"><img src="assets/world_of_horror_investigation.png" alt="An investigation in World of Horror: an event, the city map, the mystery and the character's stats" width="700"><br><em>An investigation: an event, the map of the city, the current mystery, and the stats of the character</em></p>
+<p align="center"><img src="assets/world_of_horror_investigation.png" alt="An investigation in World of Horror: an event, the city map, the mystery and the character's stats" width="700"><br><em>Screenshot from one of my latest runs: the TV really adds to the charm of the game.</em></p>
 
 I've been playing this game for years (since early access) and what I really find interesting is the plethora of ways to play (and win!): different characters with different mechanics, many items, locations and encounters. While you can build strategies for specific characters or mysteries, it is hard to approach the game with a strategy that would systematically let you win (events can turn the tide VERY quickly).
 
@@ -46,18 +46,20 @@ Without other content, this starts the sample game by itself.
 | Parameter | What it does | Default |
 |---|---|---|
 | `--seed 42` | the same seed gives the same run (same events, same fights, same shops) | random, shown at the start |
-| `--character miner` | the character played. In the sample game: `courier` or `miner` | the first character of the game |
-| `--god "The Ash Mother"` | the Old God of the run. In the sample game: `The Drowned Choir`, `The Ash Mother` or `The Lantern Saint` | drawn at random |
-| `--background savings` | the background of the character, if the game has some (the sample game doesn't) | none |
-| `--game sample_game.game` | the game to play: any Python module with a function `new_game(seed)` | the local `gamedata` if there is one, otherwise the sample game |
+| `--character miner` | the character played. In the sample game: `courier`, `miner`, `schoolteacher`, `poacher` or `novice` | the first character of the game |
+| `--god "The Ash Mother"` | the Old God of the run. In the sample game: `The Drowned Choir`, `The Ash Mother`, `The Lantern Saint`, `The Patient Root` or `The Weaver of Hours` | drawn at random |
+| `--difficulty gentle` | the difficulty. In the sample game: `gentle`, `ordinary` or `merciless` | the one of the game |
+| `--background "choir child"` | the background of the character. In the sample game: `in debt`, `old wound` or `choir child` | none |
+| `--data sample` | the data to play with: `sample` (the sample game) or `real` (your own local `gamedata`, never published) | `real` if there is a local `gamedata`, otherwise `sample` |
+| `--game my_game.game` | another game: any Python module with a function `new_game(seed)`. Not with `--data` | none |
 
 Examples:
 
 ```bash
 python src/cli.py --seed 7
-python src/cli.py --game sample_game.game --character miner --seed 7
-python src/cli.py --game sample_game.game --god "The Lantern Saint"
-python src/cli.py --game sample_game.game
+python src/cli.py --data sample --character miner --seed 7
+python src/cli.py --data sample --god "The Lantern Saint"
+python src/cli.py --data sample
 python src/cli.py --help
 ```
 
@@ -92,12 +94,16 @@ A game is a Python module with a function `new_game(seed)` that returns a `GameS
 |---|---|
 | `actions.py` | combat actions everybody has |
 | `gods.py` | Old Gods, one drawn per run |
-| `things.py` | items, weapons, injuries, curses, allies, spells, perks, town statuses |
+| `items.py` | items and weapons |
+| `statuses.py` | injuries, curses, allies, town statuses |
+| `spells.py` | spells |
+| `perks.py` | perks offered at each level, some for one character only |
 | `enemies.py` | enemies, their attacks, their immunities and their drops |
 | `events.py` | random events, with their choices and stat checks |
 | `places.py` | the town, its places, sub-locations, shops |
 | `mysteries.py` | mysteries, their steps, their endings and side quests |
-| `characters.py` | playable characters |
+| `characters.py` | playable characters and their backgrounds |
+| `difficulties.py` | what each difficulty changes |
 | `game.py` | `new_game(seed)`, which puts everything together |
 
 Then play it with:
@@ -147,9 +153,9 @@ from environment.moves import possible_moves
 from sample_game.game import new_game
 
 state = new_game(seed=1)
-player = random.Random(1)
+rng_move_selector = random.Random(1)
 while not state.is_over:
-    move = player.choice(possible_moves(state))
+    move = rng_move_selector.choice(possible_moves(state))
     move.play(state)
 print(state.end_reason)            # "victory", "death" or "doom"
 ```
