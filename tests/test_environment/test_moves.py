@@ -15,7 +15,7 @@ from environment.moves import current_screen, possible_moves
 from environment.mystery import Mystery, MysteryStep
 from environment.passives import StatBonus
 from environment.status import Status
-from environment.types import BLACK_MARKET, ActionCategory, EnemyType, StatName, Stats, Timeline
+from environment.types import BLACK_MARKET, SHOWS_CHECKS, ActionCategory, EnemyType, StatName, Stats, Timeline
 
 STA, REA, DOOM = StatName.STA, StatName.REA, StatName.DOOM
 
@@ -203,6 +203,9 @@ class TestScreens:
         state = started()
         assert [m.text for m in possible_moves(state)][1:3] == ["Investigate Town (+1 DOOM)", "Go to Shop (+2 DOOM)"]
         state.scene = Scene("?", choices=[CheckedChoice("Force", StatName.STR, Scene("a"), Scene("b"), cost=[stat_change(-1, STA)])])
+        assert [m.text for m in possible_moves(state)] == ["Force (-1 STA)"]
+        # Something has to tell which stat is checked
+        state.gain(Perk("Premonition", tags={SHOWS_CHECKS}))
         assert [m.text for m in possible_moves(state)] == ["Force [STR] (-1 STA)"]
 
     def test_final_mystery_comes_last_then_the_run_is_won(self):

@@ -12,7 +12,7 @@ from environment.gamestate import GameState
 from environment.items import Item
 from environment.location import Location
 from environment.mystery import Mystery, MysteryStep, SideQuest
-from environment.modifiers import Impact, end_mystery, exp_change, funds_change, object_change, stat_change
+from environment.modifiers import Impact, Range, end_mystery, exp_change, funds_change, object_change, stat_change
 from environment.passives import MaxStatBonus
 from environment.status import ConditionsUnmet, Rule
 from environment.types import EnemyType, StatName, Stats, ThreatLevel, Timeline, Trigger
@@ -284,3 +284,11 @@ class TestProgress:
         described = [i.describe() for i in (stat_change(-4, REA), object_change(Item("Knife"), 1), object_change([Item("Knife"), Item("Bat")], 1),
                                             end_mystery("A"))]
         assert described == ["-4 REA", "+1 Knife", "+1 one of Knife, Bat", "Ending A"]
+
+    def test_random_reward_is_told_once_drawn(self):
+        names = {"Knife", "Bat"}
+        for seed in range(5):
+            state = state_with(seed=seed)
+            Scene("A gift.", [object_change([Item("Knife"), Item("Bat")], 1), stat_change(Range(-3, -1), REA)]).apply(state)
+            (item,), lost = state.character.inventory, state.character.current_stats.REA - 8
+            assert item.name in names and state.log[-1] == f"A gift. (+1 {item.name}, {lost} REA)"
