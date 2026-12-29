@@ -41,9 +41,18 @@ class StatName(Enum):
 ILLICIT = "ILLICIT"
 """Tag of the items that can't be sold without a status that has the tag :data:`BLACK_MARKET`."""
 
+NO_SPELLS = "NO SPELLS"
+"""Tag of what prevents the character from casting spells (ex : an injury)."""
+
 BLACK_MARKET = "BLACK MARKET"
 """Tag of the statuses (ex : a perk) that let the character see the hidden item of the shops and sell the
 :data:`ILLICIT` items."""
+
+SHOWS_CHECKS = "SHOWS CHECKS"
+"""Tag of what tells the player which stat a choice checks (ex : a perk). Without it, the choice doesn't tell that there is a check."""
+
+FAST_HANDS = "FAST HANDS"
+"""Tag of what lets the character change its equipment during a fight (ex : a perk)."""
 
 IGNORE_THREAT = "IGNORE THREAT"
 """Tag of what lets the character ignore the threat level of every location (see :class:`ThreatLevel`)."""
@@ -74,6 +83,7 @@ class Trigger(Enum):
 
     - ``END_TURN``, ``ON_INVESTIGATION``, and ``ON_VISIT`` : the character enters a place, investigated or not
       (``state.location``).
+    - ``ON_ATTACK`` : the player attacks, whether it hits or not.
     - ``ON_HIT`` : an attack of the player hits an enemy (``state.battle.target``), before its damage. ``ON_DAMAGE`` : the
       attack of an enemy has hit the character.
     - ``ON_STAMINA_ZERO`` and ``ON_REASON_ZERO`` : the current Stamina or Reason falls to 0 or below, in or out of
@@ -83,11 +93,14 @@ class Trigger(Enum):
       change), ``BEFORE_CHECK_RESOLVED`` (the result of an event skill check is about to be used) and ``ON_GAIN`` (an item
       or status was just gained, and can be taken back), ``BEFORE_PRICE`` (a price is about to be shown or paid),
       ``BEFORE_EXP_CHANGE`` (experience is about to be gained or lost).
+    - ``AFTER_STAT_CHANGE`` : a current stat has just changed. ``state.context.amount`` is what really changed, after every rule and limit.
     - ``ON_USE`` and ``ON_DISCARD`` : an item, a spell, an ally... was just used or discarded by the player. It is in
       ``state.context.obj``.
+    - ``ON_BUY`` : an item was just bought in a shop. It is in ``state.context.obj``.
     - ``ON_MYSTERY_END`` : the mystery in progress has just been solved, its ending is known.
     - ``ON_BATTLE_START`` and ``ON_BATTLE_END`` : a battle starts (the enemies are known), or was just won.
     """
+    ON_ATTACK = "on-attack"
     ON_HIT = "on-hit"
     ON_DAMAGE = "on-damage"
     END_TURN = "end-turn"
@@ -96,6 +109,7 @@ class Trigger(Enum):
     ON_STAMINA_ZERO = "on-stamina-zero"
     ON_REASON_ZERO = "on-reason-zero"
     BEFORE_STAT_CHANGE = "before-stat-change"
+    AFTER_STAT_CHANGE = "after-stat-change"
     BEFORE_CHECK_RESOLVED = "before-check-resolved"
     ON_GAIN = "on-gain"
     BEFORE_PRICE = "before-price"
@@ -105,6 +119,7 @@ class Trigger(Enum):
     ON_MYSTERY_END = "on-mystery-end"
     ON_BATTLE_START = "on-battle-start"
     ON_BATTLE_END = "on-battle-end"
+    ON_BUY = "on-buy"
 
 class ActionCategory(Enum):
     """

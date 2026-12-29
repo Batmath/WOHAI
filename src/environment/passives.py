@@ -12,6 +12,7 @@ This is the difference with an :class:`environment.modifiers.Impact` : an impact
 Every kind of passive effect is a subclass of :class:`Passive`. Adding a new kind (damage, resistance...) only means
 writing a new subclass, and reading it where it counts.
 """
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -52,9 +53,21 @@ class StatBonus(Passive):
 
     :param stat: The stat concerned.
     :type stat: :class:`environment.types.StatName`
+
+    :param condition: Function receiving the character, True when the bonus counts (ex : only without allies). None if it always
+        does. It is only read again when the character gains or loses something. Defaults to None.
+    :type condition: Callable[[:class:`environment.character.Character`], bool], optional
     """
     amount: int
     stat: StatName
+    condition: Callable|None = None
+
+    def counts(self, character) -> bool:
+        """Checks if the bonus counts now for a character.
+
+        :rtype: bool
+        """
+        return self.condition is None or bool(self.condition(character))
 
     def describe(self) -> str:
         """Returns the signed amount and the stat.
@@ -78,9 +91,20 @@ class MaxStatBonus(Passive):
 
     :param stat: The stat concerned.
     :type stat: :class:`environment.types.StatName`
+
+    :param condition: See :class:`StatBonus`. Defaults to None.
+    :type condition: Callable[[:class:`environment.character.Character`], bool], optional
     """
     amount: int
     stat: StatName
+    condition: Callable|None = None
+
+    def counts(self, character) -> bool:
+        """Checks if the bonus counts now for a character.
+
+        :rtype: bool
+        """
+        return self.condition is None or bool(self.condition(character))
 
     def describe(self) -> str:
         """Returns the signed amount and the stat whose maximum changes.
@@ -198,14 +222,29 @@ class ActionTimeBonus(Passive):
     Ex : ``ActionTimeBonus(-20, ActionCategory.SPIRITUAL)`` makes the spiritual actions 20% faster, ``ActionTimeBonus(10)``
     makes every action 10% slower.
 
-    :param percent: Percentage added to the time (negative for faster actions).
-    :type percent: int
+    :param percent: Percentage added to the time (negative for faster actions), or a function receiving the game state (ex :
+        depending on the number of allies).
+    :type percent: int | Callable[[:class:`environment.gamestate.GameState`], int]
 
     :param category: Category of the actions concerned. None for all of them. Defaults to None.
     :type category: :class:`environment.types.ActionCategory`, optional
+
+    :param condition: Function receiving the game state and the action, True when the bonus counts (ex : only with a firearm).
+        None if it always does. Defaults to None.
+    :type condition: Callable, optional
     """
-    percent: int
+    percent: int|Callable
     category: ActionCategory|None = None
+    condition: Callable|None = None
+
+    def percent_for(self, state, action) -> int:
+        """Returns the percentage added to the time of an action now, 0 if it isn't concerned.
+
+        :rtype: int
+        """
+        if self.category not in (None, action.category) or (self.condition is not None and not self.condition(state, action)):
+            return 0
+        return self.percent(state) if callable(self.percent) else self.percent
 
     def describe(self) -> str:
         """Returns the signed percentage and the category concerned.
@@ -213,8 +252,85 @@ class ActionTimeBonus(Passive):
         :return: Ex : ``-20% time (spiritual actions)``
         :rtype: str
         """
+        if callable(self.percent):
+            return ""
         concerned = f"{self.category.value} actions" if self.category is not None else "all actions"
         return f"{self.percent:+d}% time ({concerned})"
+
+
+@dataclass(frozen=True)
+class AttackDamageBonus(Passive):
+    """
+    Damage added to every attack of the character that hits, for as long as its owner counts.
+
+    Ex : ``AttackDamageBonus(1)`` makes a kick of 2 deal 3 damage.
+
+    :param amount: Damage added.
+    :type amount: int
+
+    :param condition: Function receiving the game state and the attack, True when the bonus counts (ex : only against humans). None
+        if it always does. Defaults to None.
+    :type condition: Callable, optional
+    """
+    amount: int
+    condition: Callable|None = None
+
+    def counts(self, state, action) -> bool:
+        """Checks if the bonus counts now for an attack.
+
+        :rtype: bool
+        """
+        return self.condition is None or bool(self.condition(state, action))
+
+    def describe(self) -> str:
+        """Returns the signed amount.
+
+        :return: Ex : ``+1 attack damage``
+        :rtype: str
+        """
+        return f"{self.amount:+d} attack damage"
+
+
+@dataclass(frozen=True)
+class HitChanceBonus(Passive):
+    """
+    Chance to hit added to every attack of the character, for as long as its owner counts.
+
+    Ex : ``HitChanceBonus(-10)`` makes a kick hit 70% of the time instead of 80%.
+
+    :param percent: Percentage added.
+    :type percent: int
+    """
+    percent: int
+
+    def describe(self) -> str:
+        """Returns the signed percentage.
+
+        :return: Ex : ``-10% chance to hit``
+        :rtype: str
+        """
+        return f"{self.percent:+d}% chance to hit"
+
+
+@dataclass(frozen=True)
+class CheckModifier(Passive):
+    """
+    Amount added to the roll of every event skill check, for as long as its owner counts : the check is harder if it is positive.
+
+    Ex : ``CheckModifier(2)`` makes the rolls go from 3 to 14 instead of 1 to 12.
+
+    :param amount: Amount added to the roll.
+    :type amount: int
+    """
+    amount: int
+
+    def describe(self) -> str:
+        """Returns the signed amount.
+
+        :return: Ex : ``+2 to the roll of the skill checks``
+        :rtype: str
+        """
+        return f"{self.amount:+d} to the roll of the skill checks"
 
 
 @dataclass(frozen=True)
