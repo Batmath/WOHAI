@@ -19,7 +19,8 @@ time (see :meth:`environment.gamestate.GameState.use` and :meth:`environment.gam
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from environment.passives import ActionTimeBonus, GrantedAction
+from environment.modifiers import DAMAGE, Changes
+from environment.passives import ActionTimeBonus, AttackDamageBonus, GrantedAction, HitChanceBonus, Passive
 from environment.status import ConditionsUnmet
 from environment.types import ActionCategory, Condition, DamageTarget, Effect, StatName, Trigger
 
@@ -38,6 +39,21 @@ RITUAL_EXP = 15
 DAMAGED_STATS = {DamageTarget.STA: (StatName.STA,), DamageTarget.REA: (StatName.REA,),
                  DamageTarget.ALL: (StatName.STA, StatName.REA), DamageTarget.DOOM: (StatName.DOOM,)}
 """Stats changed by an attack of an enemy, according to its target."""
+
+
+def fight_passives(state, kind:type) -> list[Passive]:
+    """Returns the passive effects of a kind that count now : those of the character, and those of the battle in progress.
+
+    :param state: The current game state
+    :type state: :class:`environment.gamestate.GameState`
+
+    :param kind: Kind of passive effect (ex : :class:`environment.passives.HitChanceBonus`)
+    :type kind: type
+
+    :rtype: list[:class:`environment.passives.Passive`]
+    """
+    fight = [passive for passive in state.battle.passives if isinstance(passive, kind)] if state.battle is not None else []
+    return list(state.character.active_passives(kind)) + fight
 
 
 @dataclass(frozen=True)
@@ -89,6 +105,10 @@ class CombatAction:
         state.character.stat(StatName.STR)``. The percentages don't change it. Defaults to 0.
     :type time_saved: int | Callable[[:class:`environment.gamestate.GameState`], int], optional
 
+    :param can_be_boosted: False for an attack whose damage isn't changed by ``damage_dealt_percent`` (ex : a shot, see
+        :class:`BattleState`). Defaults to True.
+    :type can_be_boosted: bool, optional
+
     :raises TypeError: If ``category`` isn't an :class:`environment.types.ActionCategory`
     """
     name: str
@@ -99,6 +119,7 @@ class CombatAction:
     damage: int|Callable|None = None
     hit_chance: int|Callable = 100
     time_saved: int|Callable = 0
+    can_be_boosted: bool = True
 
     def __post_init__(self):
         if not isinstance(self.category, ActionCategory):
@@ -119,6 +140,36 @@ class CombatAction:
         """
         return self.damage is not None
 
+    def attack_damage(self, state) -> int:
+        """Returns the damage of the attack now, if it hits : its ``damage``, multiplied by the ``damage_dealt_percent`` of the
+        battle, plus the bonuses (see :class:`environment.passives.AttackDamageBonus`).
+
+        :param state: The current game state
+        :type state: :class:`environment.gamestate.GameState`
+
+        :rtype: int
+        """
+        damage = self.damage(state) if callable(self.damage) else self.damage
+        if state.battle is not None and self.can_be_boosted:
+            damage = damage * state.battle.damage_dealt_percent // 100
+        # Never below 0 : an attack doesn't heal
+        return max(0, damage + sum(bonus.amount for bonus in fight_passives(state, AttackDamageBonus)
+                                   if bonus.counts(state, self)))
+
+    def expected_changes(self, state) -> dict[str, float]:
+        """Returns what the action is expected to change, without playing it : its effect, if it is made of impacts (see
+        :class:`environment.modifiers.Changes`), and the damage of the attack if it hits. Ex : ``{"damage": 2}``.
+
+        :param state: The current game state
+        :type state: :class:`environment.gamestate.GameState`
+
+        :rtype: dict[str, float]
+        """
+        changes = self.effect.expected(state) if isinstance(self.effect, Changes) else {}
+        if self.is_attack:
+            changes[DAMAGE] = changes.get(DAMAGE, 0) + self.attack_damage(state)
+        return changes
+
     def time_needed(self, state) -> int:
         """Returns the time the action takes now : its ``time``, changed by what the character has (see
         :class:`environment.passives.ActionTimeBonus`).
@@ -132,9 +183,8 @@ class CombatAction:
         :rtype: int
         """
         time = self.time(state) if callable(self.time) else self.time
-        for bonus in state.character.active_passives(ActionTimeBonus):
-            if bonus.category is None or bonus.category is self.category:
-                time = time * (100 + bonus.percent) / 100
+        for bonus in fight_passives(state, ActionTimeBonus):
+            time = time * (100 + bonus.percent_for(state, self)) / 100
         saved = self.time_saved(state) if callable(self.time_saved) else self.time_saved
         # Rounded first : 0.1 + 0.2 isn't exactly 0.3 for a computer
         return max(0, int(round(time - saved, 6)))
@@ -178,6 +228,14 @@ class BattleState:
         # What the actions of the player can change :
         # - added to the hit chance of the next attack, then back to 0
         self.hit_bonus = 0
+        # - True if the next attack was prepared
+        self.attack_prepared = False
+        # - damage of the attacks of this turn (see can_be_boosted in CombatAction)
+        self.damage_dealt_percent = 100
+        # - passive effects that count until the end of the battle (see environment.passives)
+        self.passives:list[Passive] = []
+        # - what has to be remembered until the end of the battle
+        self.flags:set[str] = set()
         # - the attack of the enemy at the end of this turn : part of its damage received, and its chance to miss
         self.damage_taken_percent = 100
         self.enemy_miss_chance = 0
@@ -262,8 +320,9 @@ class BattleState:
             raise ValueError(f"\"{enemy.name}\" can't be attacked")
         self._target = enemy
 
-    def hit_chance(self, state, action:CombatAction) -> int:
-        """Returns the chance of an attack to hit now, between 0 and 100, with the bonus for the next attack (``hit_bonus``).
+    def hit_chance(self, state, action:CombatAction, with_bonus:bool = True) -> int:
+        """Returns the chance of an attack to hit now, between 0 and 100, with the bonus for the next attack (``hit_bonus``)
+        and those of the character (see :class:`environment.passives.HitChanceBonus`).
 
         :param state: The current game state
         :type state: :class:`environment.gamestate.GameState`
@@ -271,10 +330,14 @@ class BattleState:
         :param action: The attack
         :type action: :class:`CombatAction`
 
+        :param with_bonus: False to leave out ``hit_bonus``. Defaults to True.
+        :type with_bonus: bool, optional
+
         :rtype: int
         """
         chance = action.hit_chance(state) if callable(action.hit_chance) else action.hit_chance
-        return min(100, max(0, chance + self.hit_bonus))
+        chance += sum(bonus.percent for bonus in fight_passives(state, HitChanceBonus))
+        return min(100, max(0, chance + (self.hit_bonus if with_bonus else 0)))
 
     def attack(self, state, action:CombatAction) -> bool:
         """Rolls an attack of the player against the target, and deals its damage if it hits and if the target isn't immune to
@@ -289,15 +352,15 @@ class BattleState:
         :return: True if it hits and has an effect
         :rtype: bool
         """
-        target, chance = self.target, self.hit_chance(state, action)
-        self.hit_bonus = 0
+        target, chance, damage = self.target, self.hit_chance(state, action), action.attack_damage(state)
+        self.hit_bonus, self.attack_prepared = 0, False
+        state.emit(Trigger.ON_ATTACK)
         if state.combat_rng.random() * 100 >= chance:
             state.log.append(f"{action.name} misses {target.name}")
             return False
         if target.is_immune_to(state, action):
             state.log.append(f"{action.name} has no effect on {target.name}")
             return False
-        damage = action.damage(state) if callable(action.damage) else action.damage
         state.log.append(f"{action.name} hits {target.name} (-{damage})")
         state.emit(Trigger.ON_HIT)
         self.damage(state, target, damage)
@@ -534,6 +597,6 @@ class BattleState:
             return
         self.turn += 1
         state.log.append(f"Turn {self.turn}")
-        self.damage_taken_percent = 100
+        self.damage_taken_percent = self.damage_dealt_percent = 100
         self.enemy_miss_chance = 0
         self.prepare_attack(state)
